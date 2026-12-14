@@ -1,4 +1,5 @@
 const std = @import("std");
+const print = std.debug.print;
 
 const fast = @import("fast");
 
@@ -11,7 +12,7 @@ pub fn main(init: std.process.Init) !void {
 
     const got = fast.sum(&bytes, bytes.len);
 
-    std.debug.print(
+    print(
         "selected={s} sum={d} expected={d}\n",
         .{ @tagName(fast.selected_level orelse .baseline), got, expected },
     );

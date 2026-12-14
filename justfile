@@ -17,11 +17,12 @@ test-consumer:
     cd test/app && qemu-x86_64 -cpu Nehalem ./zig-out/bin/arch-consumer 2>&1 | grep -q 'selected=v2'
     cd test/app && qemu-x86_64 -cpu Haswell ./zig-out/bin/arch-consumer 2>&1 | grep -q 'selected=v3'
 
-[doc("Lint Zig, Nix, Markdown, the workflows, and this justfile: ziglint, zig fmt, nix fmt, oxfmt, actionlint, zizmor, and just --fmt")]
+[doc("Lint Zig, Nix, Markdown, the workflows, and this justfile: ziglint, baskingspot-lint, ziglint fmt, nix fmt, oxfmt, actionlint, zizmor, and just --fmt")]
 [group("lint")]
 lint:
     ziglint
-    zig fmt --check src test build.zig
+    baskingspot-lint src test
+    ziglint fmt --check src test build.zig build.zig.zon
     nix fmt -- --ci
     oxfmt --check README.md AGENTS.md .github
     actionlint
@@ -31,7 +32,7 @@ lint:
 [doc("Format everything lint checks")]
 [group("lint")]
 fmt:
-    zig fmt src test build.zig
+    ziglint fmt src test build.zig build.zig.zon
     nix fmt
     oxfmt README.md AGENTS.md .github
     just --fmt
