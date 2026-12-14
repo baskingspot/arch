@@ -56,7 +56,7 @@ pub fn addVariants(
 
     for (options.levels) |level_| {
         var query = resolved.query;
-        query.cpu_model = .{ .explicit = level.model(level_) };
+        query.cpu_model = .{ .explicit = level_.model() };
         const variant_target = b.resolveTargetQuery(query);
 
         const source_mod = b.createModule(.{
@@ -69,7 +69,7 @@ pub fn addVariants(
 
         const variant_options = b.addOptions();
         variant_options.addOption([]const u8, "prefix", options.prefix);
-        variant_options.addOption([]const u8, "level", level.name(level_));
+        variant_options.addOption([]const u8, "level", level_.name());
 
         const wrapper_mod = b.createModule(.{
             .root_source_file = dep.path("src/wrapper.zig"),
@@ -84,7 +84,7 @@ pub fn addVariants(
         });
 
         const object = b.addObject(.{
-            .name = b.fmt("{s}-{s}", .{ options.prefix, level.name(level_) }),
+            .name = b.fmt("{s}-{s}", .{ options.prefix, level_.name() }),
             .root_module = wrapper_mod,
         });
         // One function per section, so a link that calls one kernel does not
@@ -120,7 +120,7 @@ pub fn addResolved(
     dep: *std.Build.Dependency,
     options: Resolved,
 ) *std.Build.Module {
-    const fallback = level.name(options.levels[options.levels.len - 1]);
+    const fallback = options.levels[options.levels.len - 1].name();
     var text: std.Io.Writer.Allocating = .init(b.allocator);
     const w = &text.writer;
     w.writeAll(
@@ -140,7 +140,7 @@ pub fn addResolved(
     w.writeAll(
         \\
         \\fn install() callconv(.c) void {
-        \\    const chosen = arch.select(arch.detect(), &arch.x86_64_levels) orelse .baseline;
+        \\    const chosen = arch.detect().select(&arch.x86_64_levels) orelse .baseline;
         \\    selected_level = chosen;
         \\
     ) catch @panic("OOM");

@@ -4,7 +4,11 @@
 const std = @import("std");
 const Set = std.Target.Cpu.Feature.Set;
 const x86 = std.Target.x86;
+const testing = std.testing;
 const builtin = @import("builtin");
+
+const level = @import("level.zig");
+const Level = level.Level;
 
 pub const Info = struct {
     features: Set,
@@ -14,6 +18,21 @@ pub const Info = struct {
 
     pub fn has(self: Info, comptime feature: x86.Feature) bool {
         return x86.featureSetHas(self.features, feature);
+    }
+
+    pub fn hasAll(self: Info, features: []const x86.Feature) bool {
+        for (features) |feature| {
+            if (!self.features.isEnabled(@intCast(@backingInt(feature)))) return false;
+        }
+        return true;
+    }
+
+    /// The best level in `levels` the host can run, or null when it can run none.
+    pub fn select(self: Info, levels: []const Level) ?Level {
+        for (levels) |level_| {
+            if (self.hasAll(level_.need())) return level_;
+        }
+        return null;
     }
 };
 
@@ -153,7 +172,7 @@ fn xgetbv0() u64 {
 }
 
 test "vendor decode" {
-    try std.testing.expectEqual(
+    try testing.expectEqual(
         Vendor.intel,
         vendor(.{ .ebx = 0x756e6547, .edx = 0x49656e69, .ecx = 0x6c65746e }),
     );

@@ -56,7 +56,7 @@ pub var sum: api.sum = @extern(api.sum, .{
 });
 
 fn install() callconv(.c) void {
-    const chosen = arch.select(arch.detect(), &arch.x86_64_levels) orelse .baseline;
+    const chosen = arch.detect().select(&arch.x86_64_levels) orelse .baseline;
     arch.install(api.sum, &sum, &arch.x86_64_levels, "fast", "sum", chosen);
 }
 

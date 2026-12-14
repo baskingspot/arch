@@ -4,8 +4,47 @@
 
 const std = @import("std");
 const x86 = std.Target.x86;
+const testing = std.testing;
 
-pub const Level = enum { baseline, v2, v3, v4 };
+pub const Level = enum {
+    baseline,
+    v2,
+    v3,
+    v4,
+
+    /// The CPU model to compile this level's object for.
+    pub fn model(self: Level) *const std.Target.Cpu.Model {
+        return switch (self) {
+            .baseline => &x86.cpu.x86_64,
+            .v2 => &x86.cpu.x86_64_v2,
+            .v3 => &x86.cpu.x86_64_v3,
+            .v4 => &x86.cpu.x86_64_v4,
+        };
+    }
+
+    /// The features a host must have for this level's object to run.
+    pub fn need(self: Level) []const x86.Feature {
+        return switch (self) {
+            .baseline => &.{},
+            .v2 => v2_features,
+            .v3 => v3_features,
+            .v4 => v4_features,
+        };
+    }
+
+    pub fn name(self: Level) []const u8 {
+        return @tagName(self);
+    }
+
+    /// The symbol this level's object exports for `name`.
+    pub fn symbol(
+        comptime self: Level,
+        comptime prefix: []const u8,
+        comptime name_: []const u8,
+    ) [:0]const u8 {
+        return prefix ++ "_" ++ @tagName(self) ++ "_" ++ name_;
+    }
+};
 
 /// Every x86-64 level, best first. A selector walks this in order.
 pub const x86_64_levels = [_]Level{ .v4, .v3, .v2, .baseline };
@@ -28,46 +67,13 @@ const v4_features: []const x86.Feature = &.{
     .avx512vl,
 };
 
-/// The CPU model to compile a level's object for.
-pub fn model(level: Level) *const std.Target.Cpu.Model {
-    return switch (level) {
-        .baseline => &x86.cpu.x86_64,
-        .v2 => &x86.cpu.x86_64_v2,
-        .v3 => &x86.cpu.x86_64_v3,
-        .v4 => &x86.cpu.x86_64_v4,
-    };
-}
-
-/// The features a host must have for the level's object to run.
-pub fn need(level: Level) []const x86.Feature {
-    return switch (level) {
-        .baseline => &.{},
-        .v2 => v2_features,
-        .v3 => v3_features,
-        .v4 => v4_features,
-    };
-}
-
-pub fn name(level: Level) []const u8 {
-    return @tagName(level);
-}
-
-/// The symbol a level's object exports for `name`.
-pub fn symbol(
-    comptime level: Level,
-    comptime prefix: []const u8,
-    comptime name_: []const u8,
-) [:0]const u8 {
-    return prefix ++ "_" ++ @tagName(level) ++ "_" ++ name_;
-}
-
 test "levels are ordered best first" {
-    try std.testing.expectEqual(Level.v4, x86_64_levels[0]);
-    try std.testing.expectEqual(Level.baseline, x86_64_levels[x86_64_levels.len - 1]);
+    try testing.expectEqual(Level.v4, x86_64_levels[0]);
+    try testing.expectEqual(Level.baseline, x86_64_levels[x86_64_levels.len - 1]);
 }
 
 test "a level needs what it was compiled for" {
-    try std.testing.expect(need(.v3).len > need(.v2).len);
-    try std.testing.expectEqualStrings("v3", name(.v3));
-    try std.testing.expectEqualStrings("p_v3_sum", symbol(.v3, "p", "sum"));
+    try testing.expect(Level.v3.need().len > Level.v2.need().len);
+    try testing.expectEqualStrings("v3", Level.v3.name());
+    try testing.expectEqualStrings("p_v3_sum", Level.v3.symbol("p", "sum"));
 }
