@@ -1,0 +1,124 @@
+# Runtime dispatch design
+
+Status: incubating, 2026-12-14. The API will change.
+
+## The constraint
+
+Zig 0.17.1 has no per-function target features. `@setCpuFeature` is not a
+builtin (`error: invalid builtin function`), issue #1018 is accepted and open
+since 2018, and #37426 is a proposal. A compilation unit has one CPU, so a
+baseline module cannot contain AVX2 code. ELF IFUNC is not exposed by Zig and
+does not exist on Mach-O or COFF.
+
+The mechanism is therefore fixed: compile the same source once per CPU level
+as separate objects, link all of them, and choose one at runtime.
+
+## What already existed
+
+Two implementations in the org did this independently:
+
+- `baskingspot/fastmem`: one object per CPU model, a CPUID table, a lazy
+  pointer per operation, and small sizes kept inline. The design is in that
+  repo's `docs/slop/runtime-dispatch.md`.
+- `baskingspot/utf`: one object per ISA tier, a per-function slot named by
+  `@src()`, and a word ABI. A dispatched call costs 0.87 ns over the kernel in
+  place (`utf/docs/slop/results/calls-20261031.md`).
+
+Both decode CPUID and XCR0, define levels, resolve lazily, pin a tier in
+tests, and run a qemu matrix. This repo extracts the shared part.
+
+## The shape
+
+- `detect`: CPUID leaves 1 and 7, the extended leaf, and XCR0 into a
+  `std.Target.Cpu.Feature.Set`, plus vendor, family, and model. No allocator,
+  no `Io`, no memory calls; safe inside the first `memcpy`. The cache race is
+  benign because every thread writes the same bytes.
+- `Level`: `id`, `model`, `add`, `need`. `model` and `add` are what `build.zig`
+  compiles with. `need` is the runtime gate. A library can add model rows
+  without changing this package.
+- `addVariants`: one wrapper object per level, each exporting every
+  `pub callconv(.c)` function under `<prefix>_<level>_<name>` with hidden
+  visibility. Function sections let the linker drop kernels no call reaches.
+- `addResolved`: a generated module with one public function-pointer variable
+  per API entry, typed by a type-only manifest. It installs the selected level
+  from `.init_array` before `main`.
+- `resolve` and `install`: the primitive under `addResolved`, for a library
+  that wants its own table shape.
+
+## The generated module
+
+The library's `build.zig` calls `addResolved`. The generated module contains:
+
+```zig
+pub var sum: api.sum = @extern(api.sum, .{
+    .name = "fast_baseline_sum",
+    .visibility = .hidden,
+});
+
+fn install() callconv(.c) void {
+    const chosen = arch.select(arch.detect(), &arch.x86_64_levels) orelse .baseline;
+    arch.install(api.sum, &sum, &arch.x86_64_levels, "fast", "sum", chosen);
+}
+
+export var fast_init_entry: *const fn () callconv(.c) void
+    linksection(".init_array") = &install;
+```
+
+The initial pointer is the baseline symbol, which is valid on every host. A
+call before the init array runs, or on a target without one, is correct and
+runs baseline. After install, a call is one indirect call through the global.
+
+Zig's `_start` walks `__init_array_start` through `__init_array_end` before
+`main` (`lib/zig/std/start.zig`), so Linux needs no libc and no explicit init
+call. `@export` has no `.section` option in 0.17.1; the exported variable with
+`linksection` is the working form.
+
+The manifest is the cost:
+
+```zig
+pub const sum = *const fn ([*]const u8, usize) callconv(.c) u64;
+```
+
+The generated module uses `api.sum` for the variable's type; the kernel's
+`pub fn sum` must match. A comptime check in the variant wrapper should
+compare `@TypeOf(source.sum)` with the manifest type so the two cannot drift.
+
+## Comptime specialization
+
+Every variant is a full compilation for one level, so `builtin.cpu` and
+everything derived from it differ per object. A comptime `if` on a feature
+selects which branch is lowered; the other branch is not emitted, and private
+functions referenced only from it are dropped.
+
+The untaken branch is still semantically analyzed: `if (false)
+nonexistent();` is a compile error. Alternate implementations may use
+different algorithms and vector widths, but every name and type they mention
+must exist on every level. Keep alternates private and export only the
+boundary function.
+
+The runtime `need` set is a promise the compiler does not check. If the
+emitted branch uses a feature the level's `need` does not list, a host can
+select that level and fault. A codegen audit is the defense.
+
+## Limits
+
+- No inlining into the caller. utf measured the loss on small kernels; fastmem
+  keeps sizes up to 128 bytes inline for that reason.
+- The boundary is C ABI. Vectors by value are not portable across feature
+  levels in 0.17; the word ABI packs arguments into at most six machine words.
+- Every level compiles the source. Function sections save unreached functions,
+  but a program that calls everything keeps every level.
+- The generated table is `pub var`, so a caller can overwrite it. There is no
+  read-only runtime-mutable global.
+- `.init_array` covers Linux ELF. Mach-O uses `__DATA,__mod_init_func`, COFF
+  uses `.CRT$XCU`, and freestanding has no init array; those targets stay at
+  the baseline level or call `install()` once.
+- Two builds of the package in one link need distinct symbol prefixes.
+
+## Next
+
+- Wire the qemu CPU-model matrix into CI and add the cross-target compiles.
+- Add Mach-O and COFF init-array section names.
+- aarch64 HWCAP detection, then SVE with vector-length dispatch.
+- Lift utf's `call` and word ABI for Zig-signature functions.
+- Migrate fastmem's CPUID and utf's `detectX86` to `arch`.

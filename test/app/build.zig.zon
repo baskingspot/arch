@@ -1,0 +1,16 @@
+.{
+    .name = .arch_test_app,
+    .version = "0.0.0",
+    .minimum_zig_version = "0.17.1",
+    .fingerprint = 0x67bc13492037e5ee,
+    .dependencies = .{
+        .lib = .{
+            .path = "../lib",
+        },
+    },
+    .paths = .{
+        "build.zig",
+        "build.zig.zon",
+        "src",
+    },
+}
