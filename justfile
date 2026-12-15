@@ -22,6 +22,8 @@ test-aarch64:
 [doc("Direct compilation for named CPUs, forced runtime dispatch, and filtered levels")]
 [group("test")]
 test-dispatch:
+    cd test/app && zig build -Dcpu=native -Doptimize=ReleaseFast
+    cd test/app && ./zig-out/bin/arch-consumer > /tmp/arch-native.out 2>&1 && grep -q '^selected=none .*dispatched=false$' /tmp/arch-native.out
     cd test/app && zig build -Dtarget=x86_64-linux-musl -Dcpu=haswell -Doptimize=ReleaseFast
     cd test/app && qemu-x86_64 -cpu Haswell ./zig-out/bin/arch-consumer > /tmp/arch-direct-x86.out 2>&1 && grep -q '^selected=none tag=3 .*dispatched=false$' /tmp/arch-direct-x86.out
     cd test/app && zig build -Dtarget=x86_64-linux-musl -Dcpu=haswell -Dlib_force_runtime=true -Doptimize=ReleaseFast
