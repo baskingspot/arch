@@ -32,8 +32,11 @@ tests, and run a qemu matrix. This repo extracts the shared part.
 - `detect`: CPUID leaves 1, 7 (subleaves 0 and 1), and the extended leaves,
   gated by XCR0, into a `std.Target.Cpu.Feature.Set`, plus vendor, family,
   and model. No allocator, no `Io`, no memory calls; safe inside the first
-  `memcpy`. The cache is initialized once through an atomic state; a racing
+  `memcpy`. `src/once.zig` initializes once through an atomic state; a racing
   caller waits for the initializer and reads the published value.
+- `aarch64`: Linux HWCAP/HWCAP2 or macOS sysctls into an `EnumSet` of
+  aarch64 features, with MIDR implementer and part on Linux. SVE2 needs a
+  vector-length design before dispatch can use it.
 - `Level`: `id`, `model`, `add`, `need`. `model` and `add` are what `build.zig`
   compiles with. `need` is the runtime gate. A library can add model rows
   without changing this package.

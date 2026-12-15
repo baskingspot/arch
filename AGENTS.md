@@ -9,15 +9,20 @@ incubating: unstable, with no promises about its API.
 
 The package has four parts:
 
-- `src/x86.zig` reads CPUID and XCR0 once through an atomic once state and
-  returns a `std.Target.Cpu.Feature.Set` with the x86 features the CPUID
-  leaves describe. XCR0 gates AVX, AVX-512, AMX, and APX.
+- `src/once.zig` is the atomic one-time cache used by both detectors: one
+  caller initializes, racing callers wait on the ready load.
+- `src/x86.zig` reads CPUID and XCR0 once and returns a
+  `std.Target.Cpu.Feature.Set` with the x86 features the CPUID leaves
+  describe. XCR0 gates AVX, AVX-512, AMX, and APX.
+- `src/aarch64.zig` reads Linux HWCAP/HWCAP2 or macOS sysctls into an
+  `EnumSet` of aarch64 features and records MIDR implementer and part on
+  Linux.
 - `src/level.zig` defines `Level` as data: `id`, `model`, `add`, and `need`.
   The standard x86-64 psABI levels are constants in `x86_64.levels`; a
   library can add its own levels, such as v4 plus AVX-512 extensions or a
   tuned CPU model.
 - `src/root.zig` has `detect`, `install`, and `resolve`, and re-exports
-  `Info`, `Level`, `x86_64`, and `symbol`.
+  `Info`, `Level`, `x86_64`, `aarch64`, and `symbol`.
 - `build.zig` has `addVariants` (one object per level) and `addResolved` (the
   generated module of function pointers, installed before `main`).
 

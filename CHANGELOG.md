@@ -9,7 +9,9 @@ All notable changes to arch are recorded here. The format follows
 
 - `arch.detect()` reads CPUID and XCR0 and returns a runtime feature set. The
   first call initializes through an atomic state, so concurrent callers wait
-  for one result.
+  for one result. It returns `*const Info`.
+- `arch.aarch64.detect()` reads Linux HWCAP/HWCAP2 or macOS sysctls into an
+  aarch64 feature set and records MIDR implementer and part on Linux.
 - `Level` is now data: `id`, `model`, `add`, and `need`. A library can define
   its own tiers, including extra AVX-512 features and tuned CPU models.
   `x86_64_levels` remains the standard psABI list.

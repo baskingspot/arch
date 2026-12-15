@@ -5,6 +5,7 @@
 //! a host must have to run it. `addVariants` and `addResolved` in build.zig
 //! compile the objects and generate the resolved module.
 
+const aarch64_mod = @import("aarch64.zig");
 const level = @import("level.zig");
 const x86 = @import("x86.zig");
 
@@ -14,9 +15,25 @@ pub const Level = level.Level;
 /// The symbol name a level object exports for a function.
 pub const symbol = level.symbol;
 /// The standard x86-64 psABI levels, best first.
-pub const x86_64 = level.x86_64;
-/// The standard x86-64 psABI levels, best first.
 pub const x86_64_levels = level.x86_64_levels;
+
+/// x86-64 CPU facts, detection, and the standard psABI levels.
+pub const x86_64 = struct {
+    pub const v4 = level.x86_64.v4;
+    pub const v3 = level.x86_64.v3;
+    pub const v2 = level.x86_64.v2;
+    pub const baseline = level.x86_64.baseline;
+    pub const levels = level.x86_64.levels;
+    pub const Info = x86.Info;
+    pub const detect = x86.detect;
+    pub const detectUncached = x86.detectUncached;
+};
+/// aarch64 CPU feature detection.
+pub const aarch64 = aarch64_mod;
+/// aarch64 feature names and facts.
+pub const Aarch64Info = aarch64_mod.Info;
+/// aarch64 feature names.
+pub const Aarch64Feature = aarch64_mod.Feature;
 /// Reads CPUID and XCR0 once and returns the cached feature set. Safe to
 /// call from any thread; one thread initializes while the others wait.
 pub const detect = x86.detect;
@@ -71,6 +88,8 @@ pub fn resolve(
 }
 
 test {
+    _ = @import("aarch64.zig");
     _ = @import("level.zig");
+    _ = @import("once.zig");
     _ = @import("x86.zig");
 }

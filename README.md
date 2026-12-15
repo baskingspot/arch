@@ -11,7 +11,8 @@ This is incubating. The API will change, and it is not ready to depend on.
 
 ## What is in it
 
-- `arch.detect()` reads CPUID and XCR0 once and returns a feature set.
+- `arch.detect()` reads x86-64 CPUID and XCR0 once and returns a feature set;
+  `arch.aarch64.detect()` reads Linux HWCAP/HWCAP2 or macOS sysctls once.
 - `arch.x86_64_levels` names the standard x86-64 levels and what each needs.
 - `arch.addVariants()` compiles a kernel file once per level.
 - `arch.addResolved()` generates a module of function pointers, typed by a
@@ -72,8 +73,9 @@ with no init section, is correct and runs the fallback level. On non-x86 and
 COFF targets the generated module calls the source directly.
 
 Detection reads CPUID leaves 1, 7 (both subleaves), and the extended leaves,
-gated by XCR0, and runs once through an atomic state. aarch64 detection and
-SVE dispatch are next.
+gated by XCR0, and runs once through an atomic state. aarch64 detection reads
+Linux HWCAP/HWCAP2 or macOS sysctls and exposes the feature set and MIDR
+implementer/part. SVE dispatch is next.
 
 ## Install
 

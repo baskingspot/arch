@@ -2,7 +2,6 @@
 //! compiler's own representation so `std.Target.x86.featureSetHas` reads it.
 
 const std = @import("std");
-const atomic = std.atomic;
 const Set = std.Target.Cpu.Feature.Set;
 const x86 = std.Target.x86;
 const testing = std.testing;
@@ -11,6 +10,7 @@ const builtin = @import("builtin");
 const level = @import("level.zig");
 const Level = level.Level;
 const x86_64_levels = level.x86_64_levels;
+const once = @import("once.zig");
 
 /// CPUID and XCR0 facts for the running CPU.
 pub const Info = struct {
@@ -23,13 +23,15 @@ pub const Info = struct {
     /// The CPU model from CPUID leaf 1.
     model: u32,
 
+    pub const empty: Info = .{ .features = .empty, .vendor = .other, .family = 0, .model = 0 };
+
     /// Whether `feature` is present and usable.
-    pub fn has(self: Info, feature: x86.Feature) bool {
+    pub fn has(self: *const Info, feature: x86.Feature) bool {
         return self.features.isEnabled(@intCast(@backingInt(feature)));
     }
 
     /// Whether every feature in `features` is present and usable.
-    pub fn hasAll(self: Info, features: []const x86.Feature) bool {
+    pub fn hasAll(self: *const Info, features: []const x86.Feature) bool {
         for (features) |feature| {
             if (!self.has(feature)) return false;
         }
@@ -37,7 +39,7 @@ pub const Info = struct {
     }
 
     /// The best level in `levels` the host can run, or null when it can run none.
-    pub fn select(self: Info, levels: []const Level) ?Level {
+    pub fn select(self: *const Info, levels: []const Level) ?Level {
         for (levels) |level_| {
             if (self.hasAll(level_.need)) return level_;
         }
@@ -67,44 +69,17 @@ const Raw = struct {
     xcr0: u64 = 0,
 };
 
-const State = enum(u8) { uninit, initializing, ready };
-
-var state: atomic.Value(State) = .init(.uninit);
-var cached: Info = undefined;
+const Cached = once.Cached(Info, detectUncached);
 
 /// Reads CPUID once and builds the feature set. The first call initializes;
-/// later calls load the cached value. A racing first call waits for the
-/// initializer, so detection runs exactly once and publishes one value.
-pub fn detect() Info {
-    @disableIntrinsics();
-    if (state.load(.acquire) == .ready) return cached;
-    return detectOnce();
+/// later calls return the published value through an acquire load.
+pub fn detect() *const Info {
+    return Cached.get();
 }
 
-noinline fn detectOnce() Info {
-    @disableIntrinsics();
-    while (true) {
-        if (state.cmpxchgStrong(.uninit, .initializing, .acquire, .acquire)) |observed| {
-            switch (observed) {
-                .ready => return cached,
-                .initializing => {
-                    while (state.load(.acquire) != .ready) atomic.spinLoopHint();
-                    return cached;
-                },
-                .uninit => unreachable,
-            }
-        }
-        const info = detectUncached();
-        cached = info;
-        state.store(.ready, .release);
-        return info;
-    }
-}
-
-/// Reads CPUID and XCR0 and returns a fresh feature set, bypassing the cache.
 pub fn detectUncached() Info {
     @disableIntrinsics();
-    if (comptime builtin.cpu.arch != .x86_64) return empty();
+    if (comptime builtin.cpu.arch != .x86_64) return .empty;
     return decode(readRaw());
 }
 
@@ -271,10 +246,6 @@ fn decode(raw: Raw) Info {
     return info;
 }
 
-fn empty() Info {
-    return .{ .features = .empty, .vendor = .other, .family = 0, .model = 0 };
-}
-
 fn vendorOf(leaf0: Regs) Vendor {
     // The three words spell the vendor in the order EBX, EDX, ECX, little
     // endian inside each word.
@@ -413,11 +384,11 @@ test "AMD vendor and family/model decoding" {
 
 test "detect is safe to call from many threads" {
     const Worker = struct {
-        fn run(results: *Info) void {
+        fn run(results: **const Info) void {
             results.* = detect();
         }
     };
-    var results: [4]Info = undefined;
+    var results: [4]*const Info = undefined;
     var threads: [4]std.Thread = undefined;
     for (&threads, 0..) |*thread, i| {
         thread.* = try std.Thread.spawn(.{}, Worker.run, .{&results[i]});
@@ -426,5 +397,6 @@ test "detect is safe to call from many threads" {
     for (results) |r| {
         try testing.expectEqual(detect().vendor, r.vendor);
         try testing.expect(detect().features.eql(r.features));
+        try testing.expectEqual(r, detect());
     }
 }
