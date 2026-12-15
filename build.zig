@@ -1,10 +1,13 @@
 const std = @import("std");
 
+const aarch64_mod = @import("src/aarch64.zig");
 const level = @import("src/level.zig");
 
-pub const Level = level.Level;
+pub const aarch64 = aarch64_mod;
+pub const aarch64_levels = aarch64_mod.levels;
 pub const x86_64 = level.x86_64;
-pub const x86_64_levels = level.x86_64_levels;
+pub const Level = level.x86_64.Level;
+pub const x86_64_levels = level.x86_64.levels;
 
 pub fn build(b: *std.Build) void {
     const target = b.standardTargetOptions(.{});
@@ -32,234 +35,19 @@ pub fn build(b: *std.Build) void {
     b.step("check", "Compile the arch tests without running them").dependOn(&tests.step);
 }
 
-pub const Variants = struct {
-    /// The file with `pub callconv(.c)` functions to compile once per level.
-    source: std.Build.LazyPath,
-    /// Levels best first. The last entry is the fallback.
-    levels: []const Level,
-    /// Every exported symbol starts with `<prefix>_<level>_`.
-    prefix: []const u8,
-    /// Extra modules the source file imports.
-    imports: []const std.Build.Module.Import = &.{},
-    /// Optional type-only manifest: `pub const sum = *const fn (...) callconv(.c) ...;`
-    api: ?std.Build.LazyPath = null,
-    /// Manifest entries to export and check. Required when `api` is set.
-    names: []const []const u8 = &.{},
-};
-
-/// Compiles `options.source` once per level as an object and adds every
-/// object to `module`. The source sees that level's CPU at comptime; every
-/// `pub callconv(.c)` function is exported under a level-suffixed hidden
-/// name. With `api` set, only `names` are exported, and every manifest type
-/// must match the kernel's function type.
-pub fn addVariants(
-    b: *std.Build,
-    dep: *std.Build.Dependency,
-    module: *std.Build.Module,
-    options: Variants,
-) void {
-    validateLevels(options.levels);
-    validatePrefix(options.prefix);
-    if (options.api != null) validateNames(options.names);
-    if (options.api == null and options.names.len != 0) {
-        std.debug.panic("arch: names were given without an api manifest", .{});
-    }
-
-    const resolved = module.resolved_target.?;
-    const optimize = module.optimize orelse .debug;
-    const pic = module.pic;
-    const empty_api = if (options.api == null)
-        b.addWriteFiles().add("arch_empty_api.zig", "")
-    else
-        null;
-
-    for (options.levels) |level_| {
-        var query = resolved.query;
-        query.cpu_model = .{ .explicit = level_.model };
-        query.cpu_features_add = std.Target.x86.featureSet(level_.add);
-        query.cpu_features_sub = .empty;
-        const variant_target = b.resolveTargetQuery(query);
-
-        const source_mod = b.createModule(.{
-            .root_source_file = options.source,
-            .target = variant_target,
-            .optimize = optimize,
-            .pic = pic,
-        });
-        for (options.imports) |import| source_mod.addImport(import.name, import.module);
-
-        const variant_options = b.addOptions();
-        variant_options.addOption([]const u8, "prefix", options.prefix);
-        variant_options.addOption([]const u8, "level", level_.id);
-        variant_options.addOption(bool, "check_manifest", options.api != null);
-        variant_options.addOption([]const []const u8, "names", options.names);
-
-        const api_mod = b.createModule(.{
-            .root_source_file = options.api orelse empty_api.?,
-            .target = variant_target,
-            .optimize = optimize,
-        });
-
-        const wrapper_mod = b.createModule(.{
-            .root_source_file = dep.path("src/wrapper.zig"),
-            .target = variant_target,
-            .optimize = optimize,
-            .pic = pic,
-            .imports = &.{
-                .{ .name = "source", .module = source_mod },
-                .{ .name = "arch_internal", .module = dep.module("arch_internal") },
-                .{ .name = "variant_options", .module = variant_options.createModule() },
-                .{ .name = "api", .module = api_mod },
-            },
-        });
-
-        const object = b.addObject(.{
-            .name = b.fmt("{s}-{s}", .{ options.prefix, level_.id }),
-            .root_module = wrapper_mod,
-        });
-        // One function per section, so a link that calls one kernel does not
-        // keep the rest of the level.
-        object.link_function_sections = true;
-        module.addObject(object);
-    }
-}
-
-pub const Resolved = struct {
-    /// The public module name the generated table is registered under.
-    name: []const u8,
-    target: std.Build.ResolvedTarget,
-    optimize: std.builtin.OptimizeMode,
-    pic: ?bool = null,
-    /// The file with `pub callconv(.c)` functions to compile once per level.
-    source: std.Build.LazyPath,
-    /// A type-only manifest: `pub const sum = *const fn (...) callconv(.c) ...;`
-    api: std.Build.LazyPath,
-    /// The manifest entries to expose. One per exported function.
-    names: []const []const u8,
-    /// Levels best first. The last entry is the fallback. Empty selects the
-    /// direct, non-dispatching module.
-    levels: []const Level,
-    /// Symbol prefix. Empty derives one from the package and module name.
-    prefix: []const u8 = "",
-    imports: []const std.Build.Module.Import = &.{},
-};
-
-/// Builds the level objects, then returns a module whose public variables are
-/// already-resolved function pointers. A generated init function installs
-/// the best level before `main`; the variables start at the lowest level, so
-/// a call before the init function runs is still correct. On targets with no
-/// supported init section (non-x86, COFF), the module re-exports the source
-/// functions directly and `selected_level` is null.
-pub fn addResolved(
-    b: *std.Build,
-    dep: *std.Build.Dependency,
-    options_in: Resolved,
-) *std.Build.Module {
-    var options = options_in;
-    validateNames(options.names);
-    if (options.levels.len != 0) validateLevels(options.levels);
-    if (options.prefix.len == 0) {
-        const seed = b.fmt("{s}:{s}", .{ b.pkg_hash, options.name });
-        const digest = std.hash.Wyhash.hash(0, seed);
-        options.prefix = b.fmt("arch_{x:0>8}", .{@as(u32, @truncate(digest))});
-    }
-    validatePrefix(options.prefix);
-
-    const dispatch = options.levels.len != 0 and
-        options.target.result.cpu.arch == .x86_64 and
-        (options.target.result.ofmt == .elf or options.target.result.ofmt == .macho);
-    const section = switch (options.target.result.ofmt) {
-        .elf => ".init_array",
-        .macho => "__DATA,__mod_init_func",
-        else => "",
-    };
-
-    const generated = if (dispatch)
-        generateArch(b, options, section)
-    else
-        generateDirect(b, options);
-
-    const generated_path = b.addWriteFiles().add("resolved.zig", generated);
-    const api_mod = b.createModule(.{
-        .root_source_file = options.api,
-        .target = options.target,
-        .optimize = options.optimize,
-    });
-
-    if (dispatch) {
-        const fast = b.addModule(options.name, .{
-            .root_source_file = generated_path,
-            .target = options.target,
-            .optimize = options.optimize,
-            .pic = options.pic,
-            .imports = &.{
-                .{ .name = "api", .module = api_mod },
-                .{ .name = "arch", .module = dep.module("arch") },
-            },
-        });
-        addVariants(b, dep, fast, .{
-            .source = options.source,
-            .levels = options.levels,
-            .prefix = options.prefix,
-            .imports = options.imports,
-            .api = options.api,
-            .names = options.names,
-        });
-        return fast;
-    }
-
-    const source_mod = b.createModule(.{
-        .root_source_file = options.source,
-        .target = options.target,
-        .optimize = options.optimize,
-        .pic = options.pic,
-        .imports = options.imports,
-    });
-    return b.addModule(options.name, .{
-        .root_source_file = generated_path,
-        .target = options.target,
-        .optimize = options.optimize,
-        .pic = options.pic,
-        .imports = &.{
-            .{ .name = "api", .module = api_mod },
-            .{ .name = "arch", .module = dep.module("arch") },
-            .{ .name = "arch_internal", .module = dep.module("arch_internal") },
-            .{ .name = "source", .module = source_mod },
+fn LevelOf(comptime LevelsT: type) type {
+    return switch (@typeInfo(LevelsT)) {
+        .pointer => |p| switch (@typeInfo(p.child)) {
+            .array => |a| a.child,
+            else => p.child,
         },
-    });
+        .array => |a| a.child,
+        else => @compileError("arch: levels must be an array or slice"),
+    };
 }
 
-fn validateLevels(levels: []const Level) void {
-    if (levels.len == 0) {
-        std.debug.panic("arch: levels must not be empty", .{});
-    }
-    for (levels, 0..) |lvl, i| {
-        if (!isSymbolFragment(lvl.id)) {
-            std.debug.panic("arch: level id {s} is not letters, digits, '_' or '-'", .{lvl.id});
-        }
-        if (!isStdModel(lvl.model)) {
-            std.debug.panic(
-                "arch: level {s} uses a CPU model not in std.Target.x86.cpu",
-                .{lvl.id},
-            );
-        }
-        for (levels[0..i]) |prev| {
-            if (std.mem.eql(u8, prev.id, lvl.id)) {
-                std.debug.panic("arch: duplicate level id {s}", .{lvl.id});
-            }
-        }
-        var available = lvl.model.features;
-        for (lvl.add) |f| available.addFeature(@intCast(@backingInt(f)));
-        available.populateDependencies(std.Target.Cpu.Arch.x86_64.allFeaturesList());
-        for (lvl.need) |f| {
-            if (!available.isEnabled(@intCast(@backingInt(f)))) {
-                std.debug.panic(
-                    "arch: level {s} needs {s}, which its model and add do not enable",
-                    .{ lvl.id, @tagName(f) },
-                );
-            }
-        }
-    }
+fn FeatureType(comptime LevelT: type) type {
+    return std.meta.Elem(@TypeOf(@as(LevelT, undefined).add));
 }
 
 fn isSymbolFragment(text: []const u8) bool {
@@ -292,14 +80,87 @@ fn validateNames(names: []const []const u8) void {
     }
 }
 
-fn isStdModel(model: *const std.Target.Cpu.Model) bool {
-    inline for (@typeInfo(std.Target.x86.cpu).@"struct".decl_names) |name| {
-        if (model == &@field(std.Target.x86.cpu, name)) return true;
+fn isStdModel(comptime is_x86: bool, model: *const std.Target.Cpu.Model) bool {
+    if (comptime is_x86) {
+        inline for (@typeInfo(std.Target.x86.cpu).@"struct".decl_names) |name| {
+            if (model == &@field(std.Target.x86.cpu, name)) return true;
+        }
+    } else {
+        inline for (@typeInfo(std.Target.aarch64.cpu).@"struct".decl_names) |name| {
+            if (model == &@field(std.Target.aarch64.cpu, name)) return true;
+        }
     }
     return false;
 }
 
-fn writeFeatureList(w: *std.Io.Writer, features: []const std.Target.x86.Feature) !void {
+fn featureSetFor(comptime FeatureT: type, features: []const FeatureT) std.Target.Cpu.Feature.Set {
+    var set = std.Target.Cpu.Feature.Set.empty;
+    if (comptime FeatureT == std.Target.x86.Feature) {
+        for (features) |f| set.addFeature(@intCast(@backingInt(f)));
+        set.populateDependencies(std.Target.Cpu.Arch.x86_64.allFeaturesList());
+    } else if (comptime FeatureT == aarch64_mod.Feature) {
+        for (features) |f| {
+            const tf = aarch64_mod.targetFeature(f) orelse std.debug.panic(
+                "arch: aarch64 feature {s} has no LLVM target feature",
+                .{@tagName(f)},
+            );
+            set.addFeature(@intCast(@backingInt(tf)));
+        }
+        set.populateDependencies(std.Target.Cpu.Arch.aarch64.allFeaturesList());
+    } else {
+        @compileError("arch: unsupported feature type");
+    }
+    return set;
+}
+
+fn validateLevels(comptime LevelT: type, levels: []const LevelT) void {
+    const FeatureT = FeatureType(LevelT);
+    const is_x86 = FeatureT == std.Target.x86.Feature;
+    const arch = if (is_x86) std.Target.Cpu.Arch.x86_64 else std.Target.Cpu.Arch.aarch64;
+    const cpu_path = if (is_x86) "std.Target.x86.cpu" else "std.Target.aarch64.cpu";
+    if (levels.len == 0) {
+        std.debug.panic("arch: levels must not be empty", .{});
+    }
+    for (levels, 0..) |lvl, i| {
+        if (!isSymbolFragment(lvl.id)) {
+            std.debug.panic("arch: level id {s} is not letters, digits, '_' or '-'", .{lvl.id});
+        }
+        if (!isStdModel(is_x86, lvl.model)) {
+            std.debug.panic("arch: level {s} uses a CPU model not in {s}", .{ lvl.id, cpu_path });
+        }
+        for (levels[0..i]) |prev| {
+            if (std.mem.eql(u8, prev.id, lvl.id)) {
+                std.debug.panic("arch: duplicate level id {s}", .{lvl.id});
+            }
+        }
+        var available = lvl.model.features;
+        available.addFeatureSet(featureSetFor(FeatureT, lvl.add));
+        available.populateDependencies(arch.allFeaturesList());
+        for (lvl.need) |f| {
+            if (comptime is_x86) {
+                if (!available.isEnabled(@intCast(@backingInt(f)))) {
+                    std.debug.panic(
+                        "arch: level {s} needs {s}, which its model and add do not enable",
+                        .{ lvl.id, @tagName(f) },
+                    );
+                }
+            } else {
+                const tf = aarch64_mod.targetFeature(f) orelse std.debug.panic(
+                    "arch: aarch64 feature {s} has no LLVM target feature",
+                    .{@tagName(f)},
+                );
+                if (!available.isEnabled(@intCast(@backingInt(tf)))) {
+                    std.debug.panic(
+                        "arch: level {s} needs {s}, which its model and add do not enable",
+                        .{ lvl.id, @tagName(f) },
+                    );
+                }
+            }
+        }
+    }
+}
+
+fn writeFeatureList(w: *std.Io.Writer, features: anytype) !void {
     if (features.len == 0) {
         try w.writeAll("&.{}");
         return;
@@ -311,19 +172,25 @@ fn writeFeatureList(w: *std.Io.Writer, features: []const std.Target.x86.Feature)
     try w.writeAll("}");
 }
 
-fn writeLevels(w: *std.Io.Writer, levels: []const Level) !void {
-    try w.writeAll("const levels = [_]arch.Level{\n");
+fn writeLevels(w: *std.Io.Writer, comptime LevelT: type, levels: []const LevelT) !void {
+    const FeatureT = FeatureType(LevelT);
+    const is_x86 = FeatureT == std.Target.x86.Feature;
+    const arch_name = if (is_x86) "x86_64" else "aarch64";
+    const cpu_path = if (is_x86) "std.Target.x86.cpu" else "std.Target.aarch64.cpu";
+    try w.print("const levels = [_]arch.{s}.Level{{\n", .{arch_name});
     for (levels) |lvl| {
         try w.writeAll("    .{\n");
         try w.print("        .id = \"{f}\",\n", .{std.zig.fmtString(lvl.id)});
-        try w.print("        .model = &std.Target.x86.cpu.{f},\n", .{
+        try w.print("        .model = &{s}.{f},\n", .{
+            cpu_path,
             std.zig.fmtId(lvl.model.name),
         });
         try w.writeAll("        .add = ");
         try writeFeatureList(w, lvl.add);
         try w.writeAll(",\n        .need = ");
         try writeFeatureList(w, lvl.need);
-        try w.writeAll(",\n    },\n");
+        try w.print(",\n        .min_sve_bytes = {d},\n", .{lvl.min_sve_bytes});
+        try w.writeAll("    },\n");
     }
     try w.writeAll("};\n");
 }
@@ -336,10 +203,23 @@ fn writeNamesList(w: *std.Io.Writer, names: []const []const u8) !void {
     try w.writeAll("}");
 }
 
-fn generateArch(b: *std.Build, options: Resolved, section: []const u8) []const u8 {
+fn generateArch(
+    b: *std.Build,
+    comptime LevelT: type,
+    levels: []const LevelT,
+    names: []const []const u8,
+    prefix: []const u8,
+    section: []const u8,
+    auto_init: bool,
+) []const u8 {
+    const FeatureT = FeatureType(LevelT);
+    const is_x86 = FeatureT == std.Target.x86.Feature;
+    const arch_name = if (is_x86) "x86_64" else "aarch64";
+    const detect = if (is_x86) "arch.x86_64.detect()" else "arch.aarch64.detect()";
+
     var text: std.Io.Writer.Allocating = .init(b.allocator);
     const w = &text.writer;
-    const fallback = options.levels[options.levels.len - 1].id;
+    const fallback = levels[levels.len - 1].id;
 
     w.writeAll(
         \\const std = @import("std");
@@ -348,10 +228,13 @@ fn generateArch(b: *std.Build, options: Resolved, section: []const u8) []const u
         \\
         \\
     ) catch @panic("OOM");
-    writeLevels(w, options.levels) catch @panic("OOM");
-    w.writeAll("\npub var selected_level: ?arch.Level = null;\n") catch @panic("OOM");
-    for (options.names) |name| {
-        const sym = b.fmt("{s}_{s}_{s}", .{ options.prefix, fallback, name });
+    writeLevels(w, LevelT, levels) catch @panic("OOM");
+    w.print(
+        "\npub var selected_level: ?arch.{s}.Level = null;\n",
+        .{arch_name},
+    ) catch @panic("OOM");
+    for (names) |name| {
+        const sym = b.fmt("{s}_{s}_{s}", .{ prefix, fallback, name });
         w.print(
             "pub var {f}: api.{f} = @extern(api.{f}, .{{ .name = \"{f}\", " ++
                 ".visibility = .hidden }});\n",
@@ -363,67 +246,293 @@ fn generateArch(b: *std.Build, options: Resolved, section: []const u8) []const u
             },
         ) catch @panic("OOM");
     }
-    w.writeAll(
-        \\
-        \\fn install() callconv(.c) void {
-        \\    const chosen = arch.detect().select(&levels) orelse levels[levels.len - 1];
-        \\    selected_level = chosen;
-        \\
+    w.print(
+        "\npub fn init() callconv(.c) void {{\n" ++
+            "    const chosen = {s}.select(&levels) orelse levels[levels.len - 1];\n" ++
+            "    selected_level = chosen;\n",
+        .{detect},
     ) catch @panic("OOM");
-    for (options.names) |name| {
+    for (names) |name| {
         w.print(
             "    arch.install(api.{f}, &{f}, &levels, \"{f}\", \"{f}\", chosen);\n",
             .{
                 std.zig.fmtId(name),
                 std.zig.fmtId(name),
-                std.zig.fmtString(options.prefix),
+                std.zig.fmtString(prefix),
                 std.zig.fmtString(name),
             },
         ) catch @panic("OOM");
     }
     w.writeAll("}\n\n") catch @panic("OOM");
-    w.print(
-        "const init_entry: *const fn () callconv(.c) void " ++
-            "linksection(\"{f}\") = &install;\n",
-        .{std.zig.fmtString(section)},
-    ) catch @panic("OOM");
-    w.print(
-        "comptime {{\n    @export(&init_entry, .{{ .name = \"{f}\", " ++
-            ".visibility = .hidden }});\n}}\n",
-        .{std.zig.fmtString(b.fmt("{s}_init_entry", .{options.prefix}))},
-    ) catch @panic("OOM");
+    if (auto_init) {
+        if (std.mem.eql(u8, section, ".init_array")) {
+            w.print(
+                "comptime {{\n    @export(&init, .{{ .name = \"{f}\", " ++
+                    ".visibility = .hidden }});\n}}\n",
+                .{std.zig.fmtString(b.fmt("{s}_init", .{prefix}))},
+            ) catch @panic("OOM");
+        } else {
+            w.print(
+                "const init_entry_{s}: *const fn () callconv(.c) void " ++
+                    "linksection(\"{f}\") = &init;\n",
+                .{ prefix, std.zig.fmtString(section) },
+            ) catch @panic("OOM");
+            w.print(
+                "comptime {{\n    @export(&init_entry_{s}, .{{ .name = \"{f}\", " ++
+                    ".visibility = .hidden }});\n}}\n",
+                .{ prefix, std.zig.fmtString(b.fmt("{s}_init_entry", .{prefix})) },
+            ) catch @panic("OOM");
+        }
+    }
     w.writeAll("\nfn panicEntry(ptr: [*]const u8, len: usize, ret_addr: usize) " ++
         "callconv(.c) noreturn {\n" ++
         "    std.lang.panic.call(ptr[0..len], ret_addr);\n}\n") catch @panic("OOM");
     w.print(
         "comptime {{\n    if (std.debug.runtime_safety) {{\n        @export(&panicEntry, " ++
             ".{{ .name = \"{f}\", .visibility = .hidden }});\n    }}\n}}\n",
-        .{std.zig.fmtString(b.fmt("{s}_panic", .{options.prefix}))},
+        .{std.zig.fmtString(b.fmt("{s}_panic", .{prefix}))},
     ) catch @panic("OOM");
     return text.written();
 }
 
-fn generateDirect(b: *std.Build, options: Resolved) []const u8 {
+fn generateDirect(
+    b: *std.Build,
+    target_arch: std.Target.Cpu.Arch,
+    module_name: []const u8,
+    names: []const []const u8,
+) []const u8 {
     var text: std.Io.Writer.Allocating = .init(b.allocator);
     const w = &text.writer;
-    w.writeAll(
-        \\const std = @import("std");
-        \\const arch = @import("arch");
-        \\const api = @import("api");
-        \\const source = @import("source");
-        \\const arch_internal = @import("arch_internal");
-        \\
-        \\pub const selected_level: ?arch.Level = null;
-        \\comptime {
-        \\    arch_internal.verify(source, api,
+    const arch_name = switch (target_arch) {
+        .x86_64 => "x86_64",
+        .aarch64 => "aarch64",
+        else => "x86_64",
+    };
+    w.print(
+        "// generated for module {s}\n" ++
+            "const std = @import(\"std\");\n" ++
+            "const arch = @import(\"arch\");\n" ++
+            "const api = @import(\"api\");\n" ++
+            "const source = @import(\"source\");\n" ++
+            "const arch_internal = @import(\"arch_internal\");\n\n" ++
+            "pub const selected_level: ?arch.{s}.Level = null;\n" ++
+            "pub fn init() callconv(.c) void {{}}\n" ++
+            "comptime {{\n    arch_internal.verify(source, api, ",
+        .{ module_name, arch_name },
     ) catch @panic("OOM");
-    writeNamesList(w, options.names) catch @panic("OOM");
+    writeNamesList(w, names) catch @panic("OOM");
     w.writeAll(");\n}\n") catch @panic("OOM");
-    for (options.names) |name| {
+    for (names) |name| {
         w.print("pub const {f} = source.{f};\n", .{
             std.zig.fmtId(name),
             std.zig.fmtId(name),
         }) catch @panic("OOM");
     }
     return text.written();
+}
+
+pub fn addVariants(
+    b: *std.Build,
+    dep: *std.Build.Dependency,
+    module: *std.Build.Module,
+    options: anytype,
+) void {
+    const OptionsT = @TypeOf(options);
+    const levels = options.levels[0..];
+    const LevelT = LevelOf(@TypeOf(options.levels));
+    const FeatureT = FeatureType(LevelT);
+    const level_arch: std.Target.Cpu.Arch = if (FeatureT == std.Target.x86.Feature)
+        .x86_64
+    else
+        .aarch64;
+    const imports: []const std.Build.Module.Import = if (comptime @hasField(OptionsT, "imports"))
+        options.imports
+    else
+        &.{};
+    const api: ?std.Build.LazyPath = if (comptime @hasField(OptionsT, "api")) options.api else null;
+    const names: []const []const u8 = if (comptime @hasField(OptionsT, "names"))
+        options.names
+    else
+        &.{};
+
+    validateLevels(LevelT, levels);
+    validatePrefix(options.prefix);
+    if (api != null) validateNames(names);
+    if (api == null and names.len != 0) {
+        std.debug.panic("arch: names were given without an api manifest", .{});
+    }
+
+    const resolved = module.resolved_target.?;
+    if (resolved.result.cpu.arch != level_arch) {
+        std.debug.panic("arch: levels target {s}, module target is {s}", .{
+            @tagName(level_arch), @tagName(resolved.result.cpu.arch),
+        });
+    }
+    const optimize = module.optimize orelse .debug;
+    const pic = module.pic;
+    const empty_api = if (api == null)
+        b.addWriteFiles().add("arch_empty_api.zig", "")
+    else
+        null;
+
+    for (levels) |level_| {
+        var query = resolved.query;
+        query.cpu_model = .{ .explicit = level_.model };
+        query.cpu_features_add = featureSetFor(FeatureT, level_.add);
+        query.cpu_features_sub = .empty;
+        const variant_target = b.resolveTargetQuery(query);
+
+        const source_mod = b.createModule(.{
+            .root_source_file = options.source,
+            .target = variant_target,
+            .optimize = optimize,
+            .pic = pic,
+        });
+        for (imports) |import| source_mod.addImport(import.name, import.module);
+
+        const variant_options = b.addOptions();
+        variant_options.addOption([]const u8, "prefix", options.prefix);
+        variant_options.addOption([]const u8, "level", level_.id);
+        variant_options.addOption(bool, "check_manifest", api != null);
+        variant_options.addOption([]const []const u8, "names", names);
+
+        const api_mod = b.createModule(.{
+            .root_source_file = api orelse empty_api.?,
+            .target = variant_target,
+            .optimize = optimize,
+        });
+
+        const wrapper_mod = b.createModule(.{
+            .root_source_file = dep.path("src/wrapper.zig"),
+            .target = variant_target,
+            .optimize = optimize,
+            .pic = pic,
+            .imports = &.{
+                .{ .name = "source", .module = source_mod },
+                .{ .name = "arch_internal", .module = dep.module("arch_internal") },
+                .{ .name = "variant_options", .module = variant_options.createModule() },
+                .{ .name = "api", .module = api_mod },
+            },
+        });
+
+        const object = b.addObject(.{
+            .name = b.fmt("{s}-{s}", .{ options.prefix, level_.id }),
+            .root_module = wrapper_mod,
+        });
+        object.link_function_sections = true;
+        module.addObject(object);
+    }
+}
+
+pub fn addResolved(
+    b: *std.Build,
+    dep: *std.Build.Dependency,
+    options: anytype,
+) *std.Build.Module {
+    const OptionsT = @TypeOf(options);
+    const levels = options.levels[0..];
+    const LevelT = LevelOf(@TypeOf(options.levels));
+    const FeatureT = FeatureType(LevelT);
+    const level_arch: std.Target.Cpu.Arch = if (FeatureT == std.Target.x86.Feature)
+        .x86_64
+    else
+        .aarch64;
+    const names: []const []const u8 = options.names;
+    const imports: []const std.Build.Module.Import = if (comptime @hasField(OptionsT, "imports"))
+        options.imports
+    else
+        &.{};
+    const pic: ?bool = if (comptime @hasField(OptionsT, "pic")) options.pic else null;
+    const auto_init: bool = if (comptime @hasField(OptionsT, "auto_init"))
+        options.auto_init
+    else
+        true;
+    const prefix_in: []const u8 = if (comptime @hasField(OptionsT, "prefix"))
+        options.prefix
+    else
+        "";
+
+    validateNames(names);
+    if (levels.len != 0) validateLevels(LevelT, levels);
+    var prefix = prefix_in;
+    if (prefix.len == 0) {
+        const seed = b.fmt("{s}:{s}", .{ b.pkg_hash, options.name });
+        const digest = std.hash.Wyhash.hash(0, seed);
+        prefix = b.fmt("arch_{x:0>8}", .{@as(u32, @truncate(digest))});
+    }
+    validatePrefix(prefix);
+
+    const target_arch = options.target.result.cpu.arch;
+    const dispatch = levels.len != 0 and target_arch == level_arch and
+        (options.target.result.ofmt == .elf or options.target.result.ofmt == .macho);
+    const section = switch (options.target.result.ofmt) {
+        .elf => ".init_array",
+        .macho => "__DATA,__mod_init_func",
+        else => "",
+    };
+
+    const generated = if (dispatch)
+        generateArch(b, LevelT, levels, names, prefix, section, auto_init)
+    else
+        generateDirect(b, target_arch, options.name, names);
+
+    const generated_path = b.addWriteFiles().add("resolved.zig", generated);
+    const api_mod = b.createModule(.{
+        .root_source_file = options.api,
+        .target = options.target,
+        .optimize = options.optimize,
+    });
+
+    if (dispatch) {
+        const fast = b.addModule(options.name, .{
+            .root_source_file = generated_path,
+            .target = options.target,
+            .optimize = options.optimize,
+            .pic = pic,
+            .imports = &.{
+                .{ .name = "api", .module = api_mod },
+                .{ .name = "arch", .module = dep.module("arch") },
+            },
+        });
+        if (auto_init and std.mem.eql(u8, section, ".init_array")) {
+            const init_asm = b.addWriteFiles().add(
+                b.fmt("{s}_init.S", .{prefix}),
+                b.fmt(
+                    ".section .init_array,\"aw\",@init_array\n" ++
+                        ".balign 8\n.quad {s}_init\n",
+                    .{prefix},
+                ),
+            );
+            fast.addAssemblyFile(init_asm);
+        }
+        addVariants(b, dep, fast, .{
+            .source = options.source,
+            .levels = options.levels,
+            .prefix = prefix,
+            .imports = imports,
+            .api = options.api,
+            .names = names,
+        });
+        return fast;
+    }
+
+    const source_mod = b.createModule(.{
+        .root_source_file = options.source,
+        .target = options.target,
+        .optimize = options.optimize,
+        .pic = pic,
+        .imports = imports,
+    });
+    return b.addModule(options.name, .{
+        .root_source_file = generated_path,
+        .target = options.target,
+        .optimize = options.optimize,
+        .pic = pic,
+        .imports = &.{
+            .{ .name = "api", .module = api_mod },
+            .{ .name = "arch", .module = dep.module("arch") },
+            .{ .name = "arch_internal", .module = dep.module("arch_internal") },
+            .{ .name = "source", .module = source_mod },
+        },
+    });
 }

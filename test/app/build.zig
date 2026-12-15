@@ -15,6 +15,8 @@ pub fn build(b: *std.Build) void {
     });
 
     exe.root_module.addImport("fast", dep.module("fast"));
+    exe.root_module.addImport("fast2", dep.module("fast2"));
+    exe.root_module.addImport("fast3", dep.module("fast3"));
 
     b.installArtifact(exe);
     const run = b.addRunArtifact(exe);

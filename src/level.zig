@@ -3,24 +3,30 @@
 //! extensions a kernel uses, or a tuned CPU model.
 
 const std = @import("std");
-const x86 = std.Target.x86;
 const testing = std.testing;
 
-pub const Level = struct {
-    /// Identifier in symbol names and in `selected_level`. Letters, digits,
-    /// underscores, and hyphens; non-empty.
-    id: []const u8,
-    /// The CPU model to compile this level's object for.
-    model: *const std.Target.Cpu.Model,
-    /// Features enabled beyond `model`.
-    add: []const x86.Feature,
-    /// Features a host must have for this level's object to run.
-    need: []const x86.Feature,
+pub fn LevelFor(comptime Feature: type) type {
+    return struct {
+        const Self = @This();
 
-    pub fn eql(self: Level, other: Level) bool {
-        return std.mem.eql(u8, self.id, other.id);
-    }
-};
+        /// Identifier in symbol names and in `selected_level`. Letters,
+        /// digits, underscores, and hyphens; non-empty.
+        id: []const u8,
+        /// The CPU model to compile this level's object for.
+        model: *const std.Target.Cpu.Model,
+        /// Features enabled beyond `model`.
+        add: []const Feature,
+        /// Features a host must have for this level's object to run.
+        need: []const Feature,
+        /// Minimum SVE vector length in bytes required by this level, or 0
+        /// when the level does not depend on vector length.
+        min_sve_bytes: u16,
+
+        pub fn eql(self: Self, other: Self) bool {
+            return std.mem.eql(u8, self.id, other.id);
+        }
+    };
+}
 
 /// The symbols of a level's object have `<prefix>_<id>_<name>`.
 pub fn symbol(
@@ -30,6 +36,9 @@ pub fn symbol(
 ) [:0]const u8 {
     return prefix ++ "_" ++ id ++ "_" ++ name_;
 }
+
+const x86 = std.Target.x86;
+const X86Level = LevelFor(x86.Feature);
 
 const v2_features: []const x86.Feature = &.{
     .sse3, .ssse3, .sse4_1, .sse4_2, .popcnt,
@@ -52,32 +61,39 @@ const v4_features: []const x86.Feature = &.{
 /// The x86-64 psABI levels. `levels` runs best first; the last entry is the
 /// fallback that runs on every x86-64 host.
 pub const x86_64 = struct {
-    pub const v4: Level = .{
+    pub const Feature = x86.Feature;
+    pub const Level = X86Level;
+
+    pub const v4: X86Level = .{
         .id = "v4",
         .model = &x86.cpu.x86_64_v4,
         .add = &.{},
         .need = v4_features,
+        .min_sve_bytes = 0,
     };
-    pub const v3: Level = .{
+    pub const v3: X86Level = .{
         .id = "v3",
         .model = &x86.cpu.x86_64_v3,
         .add = &.{},
         .need = v3_features,
+        .min_sve_bytes = 0,
     };
-    pub const v2: Level = .{
+    pub const v2: X86Level = .{
         .id = "v2",
         .model = &x86.cpu.x86_64_v2,
         .add = &.{},
         .need = v2_features,
+        .min_sve_bytes = 0,
     };
-    pub const baseline: Level = .{
+    pub const baseline: X86Level = .{
         .id = "baseline",
         .model = &x86.cpu.x86_64,
         .add = &.{},
         .need = &.{},
+        .min_sve_bytes = 0,
     };
 
-    pub const levels = [_]Level{ v4, v3, v2, baseline };
+    pub const levels = [_]X86Level{ v4, v3, v2, baseline };
 };
 
 /// The standard x86-64 levels, best first.

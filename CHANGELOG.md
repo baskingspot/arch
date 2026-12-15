@@ -10,8 +10,22 @@ All notable changes to arch are recorded here. The format follows
 - `arch.detect()` reads CPUID and XCR0 and returns a runtime feature set. The
   first call initializes through an atomic state, so concurrent callers wait
   for one result. It returns `*const Info`.
-- `arch.aarch64.detect()` reads Linux HWCAP/HWCAP2 or macOS sysctls into an
-  aarch64 feature set and records MIDR implementer and part on Linux.
+- `arch.aarch64.detect()` reads Linux HWCAP/HWCAP2/HWCAP3 or macOS sysctls
+  into an aarch64 feature set, records MIDR implementer and part on Linux,
+  and reads the SVE vector length.
+- `Level` is generic over the feature enum. `arch.x86_64.Level` and
+  `arch.aarch64.Level` exist, and the standard aarch64 levels cover baseline,
+  crypto, SVE, and SVE2. `min_sve_bytes` gates a level on the SVE vector
+  length.
+- `addVariants` and `addResolved` support x86-64 and aarch64 Linux levels;
+  the generated module embeds the architecture's level type and dispatch.
+  `addResolved` accepts `auto_init = false` to expose an explicit `init()`
+  and keep the fallback table until the caller installs it.
+- The fixture links two generated copies (`fast`, `fast2`) and checks a
+  manual-init copy (`fast3`) runs the fallback before `init()` and the
+  selected level after.
+- x86-64 detection reads leaf 0xD, 0x14, 0x19, and 0x24 as well, covering
+  xsaveopt/xsavec/xsaves, ptwrite, widekl, and AVX10.
 - `Level` is now data: `id`, `model`, `add`, and `need`. A library can define
   its own tiers, including extra AVX-512 features and tuned CPU models.
   `x86_64_levels` remains the standard psABI list.

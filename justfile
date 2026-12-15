@@ -7,14 +7,17 @@ default:
 
 [doc("Unit tests, the generated module under the qemu CPU models, and the manifest checks")]
 [group("test")]
-test: test-consumer test-modes test-direct test-negative test-cache
+test: test-consumer test-aarch64 test-modes test-negative test-cache
     zig build test --summary all
 
-[doc("The direct, non-x86 fallback under qemu-aarch64")]
+[doc("The generated module on aarch64 under qemu CPU models")]
 [group("test")]
-test-direct:
+test-aarch64:
     cd test/app && zig build -Dtarget=aarch64-linux-musl -Dcpu=baseline -Doptimize=ReleaseFast
-    cd test/app && qemu-aarch64 ./zig-out/bin/arch-consumer > /tmp/arch-aarch64.out 2>&1 && grep -q '^selected=none ' /tmp/arch-aarch64.out
+    cd test/app && qemu-aarch64 -cpu cortex-a72 ./zig-out/bin/arch-consumer > /tmp/arch-a72.out 2>&1 && grep -q '^selected=crypto tag=2 ' /tmp/arch-a72.out
+    cd test/app && qemu-aarch64 -cpu max,sve=off ./zig-out/bin/arch-consumer > /tmp/arch-nosve.out 2>&1 && grep -q '^selected=crypto tag=2 ' /tmp/arch-nosve.out
+    cd test/app && qemu-aarch64 -cpu max,sve-max-vq=1 ./zig-out/bin/arch-consumer > /tmp/arch-sve16.out 2>&1 && grep -q '^selected=sve2 tag=4 ' /tmp/arch-sve16.out
+    cd test/app && qemu-aarch64 -cpu max,sve-max-vq=2 ./zig-out/bin/arch-consumer > /tmp/arch-sve32.out 2>&1 && grep -q '^selected=sve2-wide tag=4 ' /tmp/arch-sve32.out
 
 [doc("The consumer fixture in Debug and ReleaseSafe")]
 [group("test")]
@@ -44,10 +47,10 @@ test-negative:
 [group("test")]
 test-consumer:
     cd test/app && zig build -Dtarget=x86_64-linux-musl -Dcpu=baseline -Doptimize=ReleaseFast
-    cd test/app && qemu-x86_64 -cpu Nehalem ./zig-out/bin/arch-consumer > /tmp/arch-nehalem.out 2>&1 && grep -q '^selected=v2 ' /tmp/arch-nehalem.out
-    cd test/app && qemu-x86_64 -cpu Westmere ./zig-out/bin/arch-consumer > /tmp/arch-westmere.out 2>&1 && grep -q '^selected=v2 ' /tmp/arch-westmere.out
-    cd test/app && qemu-x86_64 -cpu Haswell ./zig-out/bin/arch-consumer > /tmp/arch-haswell.out 2>&1 && grep -q '^selected=v3 ' /tmp/arch-haswell.out
-    cd test/app && qemu-x86_64 -cpu Skylake-Server ./zig-out/bin/arch-consumer > /tmp/arch-skylake.out 2>&1 && grep -q '^selected=v3 ' /tmp/arch-skylake.out
+    cd test/app && qemu-x86_64 -cpu Nehalem ./zig-out/bin/arch-consumer > /tmp/arch-nehalem.out 2>&1 && grep -q '^selected=v2 tag=2 ' /tmp/arch-nehalem.out
+    cd test/app && qemu-x86_64 -cpu Westmere ./zig-out/bin/arch-consumer > /tmp/arch-westmere.out 2>&1 && grep -q '^selected=v2 tag=2 ' /tmp/arch-westmere.out
+    cd test/app && qemu-x86_64 -cpu Haswell ./zig-out/bin/arch-consumer > /tmp/arch-haswell.out 2>&1 && grep -q '^selected=v3 tag=3 ' /tmp/arch-haswell.out
+    cd test/app && qemu-x86_64 -cpu Skylake-Server ./zig-out/bin/arch-consumer > /tmp/arch-skylake.out 2>&1 && grep -q '^selected=v3 tag=3 ' /tmp/arch-skylake.out
 
 [doc("Compile the tests and consumer fixture for TARGET without running them")]
 [group("test")]

@@ -34,20 +34,27 @@ tests, and run a qemu matrix. This repo extracts the shared part.
   and model. No allocator, no `Io`, no memory calls; safe inside the first
   `memcpy`. `src/once.zig` initializes once through an atomic state; a racing
   caller waits for the initializer and reads the published value.
-- `aarch64`: Linux HWCAP/HWCAP2 or macOS sysctls into an `EnumSet` of
-  aarch64 features, with MIDR implementer and part on Linux. SVE2 needs a
-  vector-length design before dispatch can use it.
-- `Level`: `id`, `model`, `add`, `need`. `model` and `add` are what `build.zig`
-  compiles with. `need` is the runtime gate. A library can add model rows
-  without changing this package.
+- `aarch64`: Linux HWCAP/HWCAP2/HWCAP3 or macOS sysctls into an `EnumSet` of
+  aarch64 features, with MIDR implementer and part on Linux. SVE and SVE2
+  levels select on the vector length read with `cntb`; a level with a
+  nonzero `min_sve_bytes` is skipped unless the host's SVE vector length is
+  at least that many bytes.
+- `Level`: `id`, `model`, `add`, `need`, `min_sve_bytes`. `model` and `add`
+  are what `build.zig` compiles with. `need` is the runtime gate; on aarch64
+  `min_sve_bytes` also gates on the SVE vector length. `Level` is generic
+  over the feature enum: `x86_64.Level` and `aarch64.Level`. Standard
+  aarch64 levels are baseline, crypto, sve, and sve2. A library can add
+  model rows without changing this package.
 - `addVariants`: one wrapper object per level, each exporting every
   `pub callconv(.c)` function under `<prefix>_<level>_<name>` with hidden
   visibility. Function sections let the linker drop kernels no call reaches.
 - `addResolved`: a generated module with one public function-pointer variable
   per API entry, typed by a type-only manifest. It embeds the caller's level
   list and installs the selected level from `.init_array` on ELF or
-  `__DATA,__mod_init_func` on Mach-O before `main`. On non-x86 and COFF
-  targets it re-exports the source functions directly.
+  `__DATA,__mod_init_func` on Mach-O before `main` for x86-64 and aarch64.
+  `auto_init = false` skips the constructor and leaves the public `init()`
+  to the caller; the table starts at the fallback level. On other targets
+  or COFF it re-exports the source functions directly.
 - `resolve` and `install`: the primitive under `addResolved`, for a library
   that wants its own table shape.
 
@@ -117,9 +124,18 @@ select that level and fault. A codegen audit is the defense.
   but a program that calls everything keeps every level.
 - The generated table is `pub var`, so a caller can overwrite it. There is no
   read-only runtime-mutable global.
-- `.init_array` covers Linux ELF. Mach-O uses `__DATA,__mod_init_func`, COFF
-  uses `.CRT$XCU`, and freestanding has no init array; those targets stay at
-  the baseline level or call `install()` once.
+- `.init_array` covers Linux ELF. Mach-O uses `__DATA,__mod_init_func`.
+  COFF uses no constructor and falls back to the direct source module.
+  Freestanding has no init array and stays at the fallback level.
+- SVE dispatch is vector-length aware, but Zig fixed vectors still lower to
+  NEON; an SVE kernel must use instructions or intrinsics that use scalable
+  vectors. `min_sve_bytes` is the selection hook.
+- On ELF, the generated init entry is a one-line `.S` file with an
+  `.init_array` section, not a Zig `linksection` const. Zig 0.17.1 Debug
+  gives those consts 16-byte alignment in a custom section, so multiple
+  generated modules leave a null slot between entries and `_start` calls
+  it. The assembler section packs entries at 8 bytes. Mach-O still uses the
+  linksection variable.
 - Two builds of the package in one link need distinct symbol prefixes.
 
 ## Next

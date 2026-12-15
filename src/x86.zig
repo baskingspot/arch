@@ -8,7 +8,7 @@ const testing = std.testing;
 const builtin = @import("builtin");
 
 const level = @import("level.zig");
-const Level = level.Level;
+const Level = level.x86_64.Level;
 const x86_64_levels = level.x86_64_levels;
 const once = @import("once.zig");
 
@@ -64,6 +64,10 @@ const Raw = struct {
     leaf1: Regs = .{},
     leaf7: Regs = .{},
     leaf7_1: Regs = .{},
+    leaf_d1: Regs = .{},
+    leaf14: Regs = .{},
+    leaf19: Regs = .{},
+    leaf24: Regs = .{},
     ext1: Regs = .{},
     ext8: Regs = .{},
     xcr0: u64 = 0,
@@ -89,6 +93,10 @@ fn readRaw() Raw {
     const leaf1 = if (leaf0.eax >= 1) cpuid(1, 0) else Regs{};
     const leaf7 = if (leaf0.eax >= 7) cpuid(7, 0) else Regs{};
     const leaf7_1 = if (leaf0.eax >= 7 and leaf7.eax >= 1) cpuid(7, 1) else Regs{};
+    const leaf_d1 = if (leaf0.eax >= 0xD) cpuid(0xD, 1) else Regs{};
+    const leaf14 = if (leaf0.eax >= 0x14) cpuid(0x14, 0) else Regs{};
+    const leaf19 = if (leaf0.eax >= 0x19) cpuid(0x19, 0) else Regs{};
+    const leaf24 = if (leaf0.eax >= 0x24) cpuid(0x24, 0) else Regs{};
     const ext0 = cpuid(0x8000_0000, 0);
     const ext1 = if (ext0.eax >= 0x8000_0001) cpuid(0x8000_0001, 0) else Regs{};
     const ext8 = if (ext0.eax >= 0x8000_0008) cpuid(0x8000_0008, 0) else Regs{};
@@ -99,6 +107,10 @@ fn readRaw() Raw {
         .leaf1 = leaf1,
         .leaf7 = leaf7,
         .leaf7_1 = leaf7_1,
+        .leaf_d1 = leaf_d1,
+        .leaf14 = leaf14,
+        .leaf19 = leaf19,
+        .leaf24 = leaf24,
         .ext1 = ext1,
         .ext8 = ext8,
         .xcr0 = if (osxsave and avx) xgetbv0() else 0,
@@ -243,6 +255,16 @@ fn decode(raw: Raw) Info {
         set(&info.features, .cf, bit(raw.leaf7_1.edx, 21) and apx_save);
         set(&info.features, .zu, bit(raw.leaf7_1.edx, 21) and apx_save);
     }
+
+    set(&info.features, .xsaveopt, bit(raw.leaf_d1.eax, 0) and avx_save);
+    set(&info.features, .xsavec, bit(raw.leaf_d1.eax, 1) and avx_save);
+    set(&info.features, .xsaves, bit(raw.leaf_d1.eax, 3) and avx_save);
+    set(&info.features, .ptwrite, bit(raw.leaf14.ebx, 4));
+    set(&info.features, .widekl, bit(raw.leaf19.ebx, 2));
+    const avx10_ver = raw.leaf24.ebx & 0xff;
+    const has_avx10 = bit(raw.leaf7_1.edx, 19);
+    set(&info.features, .avx10_1, has_avx10 and avx10_ver >= 1);
+    set(&info.features, .avx10_2, has_avx10 and avx10_ver >= 2);
     return info;
 }
 
@@ -364,6 +386,7 @@ test "a custom level selects on its own features" {
         .model = &x86.cpu.x86_64_v4,
         .add = &ext,
         .need = &[_]x86.Feature{ .avx512f, .avx512vbmi },
+        .min_sve_bytes = 0,
     }};
     const info = decode(raw);
     try testing.expectEqualStrings("v4-ext", info.select(&custom).?.id);
@@ -371,6 +394,24 @@ test "a custom level selects on its own features" {
     const after = decode(raw);
     try testing.expect(!after.has(.avx512vbmi));
     try testing.expect(after.select(&custom) == null);
+}
+
+test "decode covers xsave subleaves, ptwrite, widekl, and AVX10" {
+    var raw = haswell();
+    raw.leaf7.eax = 1;
+    raw.leaf7_1.edx = 1 << 19;
+    raw.leaf_d1.eax = (1 << 0) | (1 << 1) | (1 << 3);
+    raw.leaf14.ebx = 1 << 4;
+    raw.leaf19.ebx = 1 << 2;
+    raw.leaf24.ebx = 2;
+    const info = decode(raw);
+    try testing.expect(info.has(.xsaveopt));
+    try testing.expect(info.has(.xsavec));
+    try testing.expect(info.has(.xsaves));
+    try testing.expect(info.has(.ptwrite));
+    try testing.expect(info.has(.widekl));
+    try testing.expect(info.has(.avx10_1));
+    try testing.expect(info.has(.avx10_2));
 }
 
 test "AMD vendor and family/model decoding" {

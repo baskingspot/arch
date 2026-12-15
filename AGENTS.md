@@ -14,17 +14,24 @@ The package has four parts:
 - `src/x86.zig` reads CPUID and XCR0 once and returns a
   `std.Target.Cpu.Feature.Set` with the x86 features the CPUID leaves
   describe. XCR0 gates AVX, AVX-512, AMX, and APX.
-- `src/aarch64.zig` reads Linux HWCAP/HWCAP2 or macOS sysctls into an
-  `EnumSet` of aarch64 features and records MIDR implementer and part on
-  Linux.
+- `src/aarch64.zig` reads Linux HWCAP/HWCAP2/HWCAP3 or macOS sysctls into an
+  `EnumSet` of aarch64 features, records MIDR implementer and part on
+  Linux, and reads the SVE vector length with `cntb`. It also holds the
+  standard aarch64 levels (baseline, crypto, SVE, SVE2), and `select`
+  applies `min_sve_bytes` to the vector length.
 - `src/level.zig` defines `Level` as data: `id`, `model`, `add`, and `need`.
   The standard x86-64 psABI levels are constants in `x86_64.levels`; a
   library can add its own levels, such as v4 plus AVX-512 extensions or a
   tuned CPU model.
 - `src/root.zig` has `detect`, `install`, and `resolve`, and re-exports
-  `Info`, `Level`, `x86_64`, `aarch64`, and `symbol`.
+  `Info`, `Level`, `x86_64`, `aarch64`, and `symbol`. `Level` is generic over
+  a feature enum; `arch.x86_64.Level` and `arch.aarch64.Level` are the two
+  concrete types.
 - `build.zig` has `addVariants` (one object per level) and `addResolved` (the
-  generated module of function pointers, installed before `main`).
+  generated module of function pointers, installed before `main`) for both
+  x86-64 and aarch64. `addResolved` accepts `auto_init = false` to skip the
+  constructor and expose `init()` for callers that need the conventional
+  startup order; the table starts at the fallback level either way.
 
 `src/internal.zig` and `src/wrapper.zig` are the per-variant object wrapper.
 They export named `pub callconv(.c)` functions under level-suffixed hidden
@@ -32,18 +39,27 @@ symbols. With a manifest, `verify` compares each manifest function pointer
 type against the kernel's actual function type at comptime, so a mismatch
 fails the build instead of linking a wrong ABI.
 
-`addResolved` embeds the caller's level list in the generated module, emits
-an init entry in `.init_array` on ELF or `__DATA,__mod_init_func` on Mach-O,
-and installs the selected pointers before `main`. The table starts at the
-last (fallback) level, so a call before installation is correct. On targets
-with no supported init section (non-x86 or COFF) the generated module
-re-exports the source functions directly.
+On ELF, `addResolved` writes the init entry as a generated `.S` file in
+`.init_array`; Zig 0.17.1 Debug pads separate `linksection` globals to 16
+bytes, which makes a null entry between modules. Mach-O uses the Zig
+`linksection("__DATA,__mod_init_func")` variable.
+
+`addResolved` embeds the caller's level list in the generated module,
+emits an init entry in `.init_array` on ELF or `__DATA,__mod_init_func` on
+Mach-O, and installs the selected pointers before `main`. It dispatches on
+x86-64 and aarch64 targets. The table starts at the last (fallback) level,
+so a call before installation is correct. On targets with no supported init
+section, or when the target architecture does not match the level list, the
+generated module re-exports the source functions directly.
 
 `test/lib` and `test/app` are the consumer fixture: a library that exposes a
-generated `fast` module with a custom v4-ext level, and an app that imports
-it. `test/bad-api` is a compile-fail fixture for a mismatched manifest.
-`just test` builds the app for `x86_64-linux-musl`, runs it under qemu with
-Nehalem, Westmere, Haswell, and Skylake-Server, and checks the bad manifest
+generated `fast` module with a custom x86-64 v4-ext level and custom aarch64
+sve2-wide level, plus a second generated copy (`fast2`, derived prefix) and a
+manual-init copy (`fast3`, `auto_init = false`) that checks the fallback
+before `init()`. `test/bad-api` is a compile-fail fixture for a mismatched
+manifest. `just test` runs the x86-64 fixture under qemu with Nehalem,
+Westmere, Haswell, and Skylake-Server, runs the aarch64 fixture under qemu
+with CPU feature and SVE vector-length variants, and checks the bad manifest
 fails.
 
 The design and the open questions are in `docs/slop/dispatch.md`. The README

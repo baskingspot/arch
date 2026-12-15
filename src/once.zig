@@ -26,6 +26,7 @@ pub fn Cached(comptime T: type, comptime init: fn () T) type {
         }
 
         noinline fn getSlow() *const T {
+            @branchHint(.cold);
             @disableIntrinsics();
             while (true) {
                 if (state.cmpxchgStrong(.uninit, .initializing, .acquire, .acquire)) |observed| {

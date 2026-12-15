@@ -3,6 +3,8 @@
 jobs:
   - recipe: test
   - recipe: lint
+  - recipe: test-unit
+    runners: [ubuntu-26.04-arm]
   - recipe: check-target x86_64-linux
   - recipe: check-target aarch64-linux
   - recipe: check-target aarch64-macos

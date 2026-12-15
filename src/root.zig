@@ -9,16 +9,17 @@ const aarch64_mod = @import("aarch64.zig");
 const level = @import("level.zig");
 const x86 = @import("x86.zig");
 
-/// A CPU level: its symbol id, compile model, extra features, and runtime
-/// requirements. See `level.Level`.
-pub const Level = level.Level;
 /// The symbol name a level object exports for a function.
 pub const symbol = level.symbol;
+/// A CPU level: its symbol id, compile model, extra features, and runtime
+/// requirements. See `level.Level`.
+pub const Level = level.x86_64.Level;
 /// The standard x86-64 psABI levels, best first.
 pub const x86_64_levels = level.x86_64_levels;
 
 /// x86-64 CPU facts, detection, and the standard psABI levels.
 pub const x86_64 = struct {
+    pub const Level = level.x86_64.Level;
     pub const v4 = level.x86_64.v4;
     pub const v3 = level.x86_64.v3;
     pub const v2 = level.x86_64.v2;
@@ -51,10 +52,10 @@ pub const Vendor = x86.Vendor;
 pub fn install(
     comptime F: type,
     slot: *F,
-    comptime levels: []const Level,
+    comptime levels: anytype,
     comptime prefix: []const u8,
     comptime name: []const u8,
-    chosen: Level,
+    chosen: anytype,
 ) void {
     inline for (levels) |level_| {
         if (level_.eql(chosen)) {
@@ -71,10 +72,10 @@ pub fn install(
 /// `chosen` must be an entry of `levels`.
 pub fn resolve(
     comptime F: type,
-    comptime levels: []const Level,
+    comptime levels: anytype,
     comptime prefix: []const u8,
     comptime name: []const u8,
-    chosen: Level,
+    chosen: anytype,
 ) F {
     inline for (levels) |level_| {
         if (level_.eql(chosen)) {

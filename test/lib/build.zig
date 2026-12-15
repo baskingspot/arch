@@ -14,12 +14,13 @@ const v4_ext = [_]x86.Feature{
     .gfni,
 };
 const v4_ext_need = arch.x86_64.v4.need ++ v4_ext;
-const levels = [_]arch.Level{
+const x86_levels = [_]arch.x86_64.Level{
     .{
         .id = "v4-ext",
         .model = &x86.cpu.x86_64_v4,
         .add = &v4_ext,
         .need = v4_ext_need,
+        .min_sve_bytes = 0,
     },
     arch.x86_64.v4,
     arch.x86_64.v3,
@@ -27,19 +28,69 @@ const levels = [_]arch.Level{
     arch.x86_64.baseline,
 };
 
-pub fn build(b: *std.Build) void {
-    const target = b.standardTargetOptions(.{});
-    const optimize = b.standardOptimizeOption(.{});
-    const dep = b.dependency("arch", .{});
-
+fn add(
+    b: *std.Build,
+    dep: *std.Build.Dependency,
+    target: std.Build.ResolvedTarget,
+    optimize: std.builtin.OptimizeMode,
+    comptime levels: anytype,
+) void {
     _ = arch.addResolved(b, dep, .{
         .name = "fast",
         .target = target,
         .optimize = optimize,
         .source = b.path("src/kernel.zig"),
         .api = b.path("src/api.zig"),
-        .names = &.{"sum"},
-        .levels = &levels,
+        .names = &.{ "sum", "tag" },
+        .levels = levels,
         .prefix = "proto",
     });
+    // Second copy without an explicit prefix: the derived prefix must keep
+    // the two generated symbol tables from colliding in one link.
+    _ = arch.addResolved(b, dep, .{
+        .name = "fast2",
+        .target = target,
+        .optimize = optimize,
+        .source = b.path("src/kernel2.zig"),
+        .api = b.path("src/api2.zig"),
+        .names = &.{ "sum", "tag" },
+        .levels = levels,
+    });
+    // No constructor: the caller exercises the fallback before init().
+    _ = arch.addResolved(b, dep, .{
+        .name = "fast3",
+        .target = target,
+        .optimize = optimize,
+        .source = b.path("src/kernel3.zig"),
+        .api = b.path("src/api3.zig"),
+        .names = &.{ "sum", "tag" },
+        .levels = levels,
+        .auto_init = false,
+    });
+}
+
+pub fn build(b: *std.Build) void {
+    const target = b.standardTargetOptions(.{});
+    const optimize = b.standardOptimizeOption(.{});
+    const dep = b.dependency("arch", .{});
+
+    if (target.result.cpu.arch == .aarch64) {
+        const wide: arch.aarch64.Level = .{
+            .id = "sve2-wide",
+            .model = &std.Target.aarch64.cpu.generic,
+            .add = &.{.sve2},
+            .need = &.{ .sve, .sve2 },
+            .min_sve_bytes = 32,
+        };
+        const arm_levels = [_]arch.aarch64.Level{
+            wide,
+            arch.aarch64.sve2,
+            arch.aarch64.sve,
+            arch.aarch64.crypto,
+            arch.aarch64.baseline,
+        };
+        add(b, dep, target, optimize, &arm_levels);
+    } else {
+        add(b, dep, target, optimize, &x86_levels);
+    }
 }

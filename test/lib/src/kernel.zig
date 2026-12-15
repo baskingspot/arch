@@ -20,6 +20,24 @@ pub fn sum(bytes: [*]const u8, len: usize) callconv(.c) u64 {
     return sumImpl(bytes, len);
 }
 
+/// Reports which compiled level this object is: 4 is the top tier, 1 the
+/// fallback. Main compares it with the selected level id.
+pub fn tag() callconv(.c) u32 {
+    if (comptime builtin.cpu.arch == .x86_64) {
+        if (has(.avx512bw)) return 4;
+        if (has(.avx2)) return 3;
+        if (has(.sse4_2)) return 2;
+        return 1;
+    }
+    if (comptime builtin.cpu.arch == .aarch64) {
+        if (builtin.cpu.has(.aarch64, .sve2)) return 4;
+        if (builtin.cpu.has(.aarch64, .sve)) return 3;
+        if (builtin.cpu.has(.aarch64, .aes)) return 2;
+        return 1;
+    }
+    return 0;
+}
+
 /// Sums `len` bytes. The body is the same source in every level; only the
 /// vector width changes.
 fn sumImpl(bytes: [*]const u8, len: usize) u64 {

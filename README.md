@@ -12,16 +12,20 @@ This is incubating. The API will change, and it is not ready to depend on.
 ## What is in it
 
 - `arch.detect()` reads x86-64 CPUID and XCR0 once and returns a feature set;
-  `arch.aarch64.detect()` reads Linux HWCAP/HWCAP2 or macOS sysctls once.
-- `arch.x86_64_levels` names the standard x86-64 levels and what each needs.
+  `arch.aarch64.detect()` reads Linux HWCAP/HWCAP2/HWCAP3 or macOS sysctls
+  once, with the SVE vector length.
+- `arch.x86_64.levels` and `arch.aarch64.levels` name the standard levels
+  and what each needs; a level can also require a minimum SVE vector length.
 - `arch.addVariants()` compiles a kernel file once per level.
 - `arch.addResolved()` generates a module of function pointers, typed by a
   small manifest, and installs the best level before `main`.
 
-`Level` is data: an id, a CPU model, extra features to compile with, and
-the features a host must have to run the level. The standard x86-64 psABI
-levels are `arch.x86_64_levels`; a library can add its own list, such as v4
-plus AVX-512 extensions.
+`Level` is data: an id, a CPU model, extra features to compile with, the
+features a host must have to run the level, and an optional minimum SVE
+vector length in bytes. The standard x86-64 levels are `arch.x86_64.levels`;
+the standard aarch64 levels are `arch.aarch64.levels`. A library can add its
+own list, such as v4 plus AVX-512 extensions or an SVE kernel that needs a
+wider vector.
 
 The exported function is the C boundary. The work stays in normal Zig:
 
@@ -66,16 +70,18 @@ package identity so two copies in one link do not collide.
 
 ## What works
 
-x86-64 on Linux ELF and macOS Mach-O. The generated module installs the
-selected level from `.init_array` or `__DATA,__mod_init_func`. The table
-starts at the fallback symbol, so a call before installation, or on a target
-with no init section, is correct and runs the fallback level. On non-x86 and
-COFF targets the generated module calls the source directly.
+x86-64 and aarch64 on Linux ELF; x86-64 and aarch64 on macOS Mach-O. The
+generated module installs the selected level from `.init_array` or
+`__DATA,__mod_init_func`. The table starts at the fallback symbol, so a call
+before installation, or on a target with no init section, is correct and
+runs the fallback level. On other targets and COFF the generated module
+calls the source directly.
 
-Detection reads CPUID leaves 1, 7 (both subleaves), and the extended leaves,
-gated by XCR0, and runs once through an atomic state. aarch64 detection reads
-Linux HWCAP/HWCAP2 or macOS sysctls and exposes the feature set and MIDR
-implementer/part. SVE dispatch is next.
+x86-64 detection reads CPUID leaves 1, 7 (both subleaves), 0xD, 0x14, 0x19,
+0x24, and the extended leaves, gated by XCR0, and runs once through an atomic
+state. aarch64 detection reads Linux HWCAP/HWCAP2/HWCAP3 or macOS sysctls,
+exposes the feature set, MIDR implementer/part, and SVE vector length, and
+also runs once. aarch64 levels select by feature set and SVE vector length.
 
 ## Install
 
