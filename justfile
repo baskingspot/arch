@@ -58,6 +58,12 @@ check-target TARGET:
     zig build check -Dtarget={{ TARGET }}
     cd test/app && zig build -Dtarget={{ TARGET }} -Dcpu=baseline -Doptimize=ReleaseFast
 
+[doc("Measure direct, plain-pointer, and generated-pointer call overhead on this host")]
+[group("bench")]
+bench:
+    cd test/bench && zig build -Dcpu=baseline -Doptimize=ReleaseFast
+    cd test/bench && ./zig-out/bin/arch-bench
+
 [doc("Lint Zig, Nix, Markdown, the workflows, and this justfile: ziglint, baskingspot-lint, ziglint fmt, nix fmt, oxfmt, actionlint, zizmor, and just --fmt")]
 [group("lint")]
 lint:

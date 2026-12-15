@@ -145,3 +145,18 @@ select that level and fault. A codegen audit is the defense.
 - aarch64 HWCAP detection, then SVE with vector-length dispatch.
 - Lift utf's `call` and word ABI for Zig-signature functions.
 - Migrate fastmem's CPUID and utf's `detectX86` to `arch`.
+
+## Dispatch overhead measurement
+
+`just bench` runs `test/bench`, a 20-million-call loop comparing a direct
+`noinline` C-ABI function, a plain function-pointer call, and a call through
+a generated module. On the aarch64 Linux test host (NixOS, 2026-12-15,
+ReleaseFast, `-Dcpu=baseline`):
+
+```text
+iterations=20000000 direct=1.567ns plain=1.572ns generated=1.528ns
+```
+
+The generated pointer call is a load and an indirect call; on this host it
+is at parity with the direct and plain-pointer calls. Run the same fixture
+on an x86-64 host with `just bench` for the x86-64 number.
