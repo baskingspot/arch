@@ -25,9 +25,13 @@ pub const Info = struct {
 
     pub const empty: Info = .{ .features = .empty, .vendor = .other, .family = 0, .model = 0 };
 
-    /// Whether `feature` is present and usable.
+    /// Whether `feature` is present and usable. Reads the bits through a
+    /// pointer so a Debug build does not copy the feature set into a call.
     pub fn has(self: *const Info, feature: x86.Feature) bool {
-        return self.features.isEnabled(@intCast(@backingInt(feature)));
+        const index: usize = @intCast(@backingInt(feature));
+        const word = index / @bitSizeOf(usize);
+        const bit_index: std.math.Log2Int(usize) = @intCast(index % @bitSizeOf(usize));
+        return (self.features.ints[word] & (@as(usize, 1) << bit_index)) != 0;
     }
 
     /// Whether every feature in `features` is present and usable.
@@ -265,8 +269,35 @@ fn decode(raw: Raw) Info {
     const has_avx10 = bit(raw.leaf7_1.edx, 19);
     set(&info.features, .avx10_1, has_avx10 and avx10_ver >= 1);
     set(&info.features, .avx10_2, has_avx10 and avx10_ver >= 2);
-    info.features.populateDependencies(std.Target.Cpu.Arch.x86_64.allFeaturesList());
+    populateDependencies(&info.features);
     return info;
+}
+
+/// Close `set` under feature dependencies without an array copy. The std
+/// helper copies the eight-word set by value; in a Debug build that copy is
+/// a `memcpy` call, and detection must run inside a caller's own memcpy.
+fn populateDependencies(features: *Set) void {
+    @setEvalBranchQuota(1_000_000);
+    const all = std.Target.Cpu.Arch.x86_64.allFeaturesList();
+    var old: [Set.usize_count]usize = undefined;
+    for (0..Set.usize_count) |i| old[i] = features.ints[i];
+    while (true) {
+        for (all, 0..) |*feature, index_usize| {
+            const word = index_usize / @bitSizeOf(usize);
+            const bit_index: std.math.Log2Int(usize) = @intCast(index_usize % @bitSizeOf(usize));
+            if (features.ints[word] & (@as(usize, 1) << bit_index) != 0) {
+                for (0..Set.usize_count) |i| features.ints[i] |= feature.dependencies.ints[i];
+            }
+        }
+        var changed = false;
+        for (0..Set.usize_count) |i| {
+            if (old[i] != features.ints[i]) {
+                old[i] = features.ints[i];
+                changed = true;
+            }
+        }
+        if (!changed) return;
+    }
 }
 
 fn vendorOf(leaf0: Regs) Vendor {

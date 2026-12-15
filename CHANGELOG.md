@@ -5,6 +5,12 @@ All notable changes to arch are recorded here. The format follows
 
 ## [Unreleased]
 
+### Fixed
+
+- x86 detection avoids `memcpy` calls even in Debug builds. The feature
+  dependency closure and `Info.has` read the feature set in place, so
+  `detect()` stays safe inside a caller's own `memcpy` or `memset`.
+
 ### Added
 
 - `addResolved` takes `.dispatch = .auto | .runtime | .native`. `.auto`
