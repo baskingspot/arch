@@ -3,6 +3,9 @@
 jobs:
   - recipe: test
   - recipe: lint
+  - recipe: bench
+  - recipe: bench
+    runners: [ubuntu-26.04-arm]
   - recipe: test-unit
     runners: [ubuntu-26.04-arm]
   - recipe: check-target x86_64-linux

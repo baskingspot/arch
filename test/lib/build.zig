@@ -45,6 +45,8 @@ fn add(
         .levels = levels,
         .prefix = "proto",
     });
+    // Separate kernel/api copies keep the three generated modules from
+    // sharing a root file when they compile directly on non-dispatch targets.
     // Second copy without an explicit prefix: the derived prefix must keep
     // the two generated symbol tables from colliding in one link.
     _ = arch.addResolved(b, dep, .{
