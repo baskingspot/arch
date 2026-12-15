@@ -1,0 +1,14 @@
+# The support tier is x86_64-linux, aarch64-linux, and aarch64-macos; a
+# failure there fails CI. Every other target is best effort.
+jobs:
+  - recipe: test
+  - recipe: lint
+  - recipe: check-target x86_64-linux
+  - recipe: check-target aarch64-linux
+  - recipe: check-target aarch64-macos
+  - recipe: check-target x86_64-macos
+  - recipe: check-target x86_64-windows-gnu
+    blocking: false
+  - recipe: test-unit
+    runners: [macos-26]
+    blocking: false

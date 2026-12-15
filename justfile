@@ -5,17 +5,55 @@
 default:
     @just --list
 
-[doc("Unit tests, then the generated module under two qemu CPU models")]
+[doc("Unit tests, the generated module under the qemu CPU models, and the manifest checks")]
 [group("test")]
-test: test-consumer
+test: test-consumer test-modes test-direct test-negative test-cache
     zig build test --summary all
 
-[doc("Build the consumer fixture and check that Nehalem selects v2 and Haswell selects v3")]
+[doc("The direct, non-x86 fallback under qemu-aarch64")]
+[group("test")]
+test-direct:
+    cd test/app && zig build -Dtarget=aarch64-linux-musl -Dcpu=baseline -Doptimize=ReleaseFast
+    cd test/app && qemu-aarch64 ./zig-out/bin/arch-consumer > /tmp/arch-aarch64.out 2>&1 && grep -q '^selected=none ' /tmp/arch-aarch64.out
+
+[doc("The consumer fixture in Debug and ReleaseSafe")]
+[group("test")]
+test-modes:
+    cd test/app && zig build -Dtarget=x86_64-linux-musl -Dcpu=baseline -Doptimize=Debug
+    cd test/app && qemu-x86_64 -cpu Haswell ./zig-out/bin/arch-consumer > /tmp/arch-debug.out 2>&1 && grep -q '^selected=v3 ' /tmp/arch-debug.out
+    cd test/app && zig build -Dtarget=x86_64-linux-musl -Dcpu=baseline -Doptimize=ReleaseSafe
+    cd test/app && qemu-x86_64 -cpu Haswell ./zig-out/bin/arch-consumer > /tmp/arch-safe.out 2>&1 && grep -q '^selected=v3 ' /tmp/arch-safe.out
+
+[doc("Build scripts must declare every file they read")]
+[group("test")]
+test-cache:
+    zig build check --cache-poison=disallowed
+    cd test/app && zig build -Dtarget=x86_64-linux-musl -Dcpu=baseline --cache-poison=disallowed
+
+[doc("Unit tests only, for hosts with no qemu")]
+[group("test")]
+test-unit:
+    zig build test --summary all
+
+[doc("A manifest whose signature differs from the kernel must fail the build")]
+[group("test")]
+test-negative:
+    @sh -c 'cd test/bad-api && ! zig build -Dtarget=x86_64-linux-musl -Dcpu=baseline > /tmp/arch-bad-api.out 2>&1'
+
+[doc("Build the consumer fixture and check the selected level under qemu")]
 [group("test")]
 test-consumer:
     cd test/app && zig build -Dtarget=x86_64-linux-musl -Dcpu=baseline -Doptimize=ReleaseFast
-    cd test/app && qemu-x86_64 -cpu Nehalem ./zig-out/bin/arch-consumer 2>&1 | grep -q 'selected=v2'
-    cd test/app && qemu-x86_64 -cpu Haswell ./zig-out/bin/arch-consumer 2>&1 | grep -q 'selected=v3'
+    cd test/app && qemu-x86_64 -cpu Nehalem ./zig-out/bin/arch-consumer > /tmp/arch-nehalem.out 2>&1 && grep -q '^selected=v2 ' /tmp/arch-nehalem.out
+    cd test/app && qemu-x86_64 -cpu Westmere ./zig-out/bin/arch-consumer > /tmp/arch-westmere.out 2>&1 && grep -q '^selected=v2 ' /tmp/arch-westmere.out
+    cd test/app && qemu-x86_64 -cpu Haswell ./zig-out/bin/arch-consumer > /tmp/arch-haswell.out 2>&1 && grep -q '^selected=v3 ' /tmp/arch-haswell.out
+    cd test/app && qemu-x86_64 -cpu Skylake-Server ./zig-out/bin/arch-consumer > /tmp/arch-skylake.out 2>&1 && grep -q '^selected=v3 ' /tmp/arch-skylake.out
+
+[doc("Compile the tests and consumer fixture for TARGET without running them")]
+[group("test")]
+check-target TARGET:
+    zig build check -Dtarget={{ TARGET }}
+    cd test/app && zig build -Dtarget={{ TARGET }} -Dcpu=baseline -Doptimize=ReleaseFast
 
 [doc("Lint Zig, Nix, Markdown, the workflows, and this justfile: ziglint, baskingspot-lint, ziglint fmt, nix fmt, oxfmt, actionlint, zizmor, and just --fmt")]
 [group("lint")]
