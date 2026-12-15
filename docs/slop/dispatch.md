@@ -29,10 +29,11 @@ tests, and run a qemu matrix. This repo extracts the shared part.
 
 ## The shape
 
-- `detect`: CPUID leaves 1 and 7, the extended leaf, and XCR0 into a
-  `std.Target.Cpu.Feature.Set`, plus vendor, family, and model. No allocator,
-  no `Io`, no memory calls; safe inside the first `memcpy`. The cache race is
-  benign because every thread writes the same bytes.
+- `detect`: CPUID leaves 1, 7 (subleaves 0 and 1), and the extended leaves,
+  gated by XCR0, into a `std.Target.Cpu.Feature.Set`, plus vendor, family,
+  and model. No allocator, no `Io`, no memory calls; safe inside the first
+  `memcpy`. The cache is initialized once through an atomic state; a racing
+  caller waits for the initializer and reads the published value.
 - `Level`: `id`, `model`, `add`, `need`. `model` and `add` are what `build.zig`
   compiles with. `need` is the runtime gate. A library can add model rows
   without changing this package.
@@ -40,8 +41,10 @@ tests, and run a qemu matrix. This repo extracts the shared part.
   `pub callconv(.c)` function under `<prefix>_<level>_<name>` with hidden
   visibility. Function sections let the linker drop kernels no call reaches.
 - `addResolved`: a generated module with one public function-pointer variable
-  per API entry, typed by a type-only manifest. It installs the selected level
-  from `.init_array` before `main`.
+  per API entry, typed by a type-only manifest. It embeds the caller's level
+  list and installs the selected level from `.init_array` on ELF or
+  `__DATA,__mod_init_func` on Mach-O before `main`. On non-x86 and COFF
+  targets it re-exports the source functions directly.
 - `resolve` and `install`: the primitive under `addResolved`, for a library
   that wants its own table shape.
 
@@ -80,8 +83,9 @@ pub const sum = *const fn ([*]const u8, usize) callconv(.c) u64;
 ```
 
 The generated module uses `api.sum` for the variable's type; the kernel's
-`pub fn sum` must match. A comptime check in the variant wrapper should
-compare `@TypeOf(source.sum)` with the manifest type so the two cannot drift.
+`pub fn sum` must match. The variant wrapper compares `@TypeOf(source.sum)`
+with the manifest type at comptime (`internal.verify`), so a mismatch fails
+the build. `test/bad-api` holds a compile-fail fixture for the check.
 
 ## Comptime specialization
 

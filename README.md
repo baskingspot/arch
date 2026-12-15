@@ -17,6 +17,11 @@ This is incubating. The API will change, and it is not ready to depend on.
 - `arch.addResolved()` generates a module of function pointers, typed by a
   small manifest, and installs the best level before `main`.
 
+`Level` is data: an id, a CPU model, extra features to compile with, and
+the features a host must have to run the level. The standard x86-64 psABI
+levels are `arch.x86_64_levels`; a library can add its own list, such as v4
+plus AVX-512 extensions.
+
 The exported function is the C boundary. The work stays in normal Zig:
 
 ```zig
@@ -54,16 +59,21 @@ const fast = @import("fast");
 const total = fast.sum(bytes.ptr, bytes.len);
 ```
 
-No `detect`, no `resolve`, and no arch dependency in the consumer.
+No `detect`, no `resolve`, and no arch dependency in the consumer. `prefix`
+is optional; when omitted, the generated symbol prefix is derived from the
+package identity so two copies in one link do not collide.
 
 ## What works
 
-x86-64 Linux ELF. The generated module installs from `.init_array`. Mach-O
-and COFF section names are not wired. The table starts at the baseline
-symbol, so a call before the init array runs, or on a target without one,
-is correct and runs baseline.
+x86-64 on Linux ELF and macOS Mach-O. The generated module installs the
+selected level from `.init_array` or `__DATA,__mod_init_func`. The table
+starts at the fallback symbol, so a call before installation, or on a target
+with no init section, is correct and runs the fallback level. On non-x86 and
+COFF targets the generated module calls the source directly.
 
-aarch64 detection is next. SVE dispatch needs a vector-length design.
+Detection reads CPUID leaves 1, 7 (both subleaves), and the extended leaves,
+gated by XCR0, and runs once through an atomic state. aarch64 detection and
+SVE dispatch are next.
 
 ## Install
 
@@ -74,8 +84,10 @@ There is no tag yet. The package builds with Zig 0.17.1.
 ## Work on it
 
 `nix develop` provides the toolchain. `just ci` runs the unit tests, the
-consumer fixture under two qemu CPU models, and the linters.
+consumer fixture under the qemu CPU models, the compile-fail manifest check,
+and the linters.
 
 ## License
 
-MIT. See `LICENSE`.
+MIT. See `LICENSE`. The CPUID tables follow Zig's standard library; see
+[`THIRD_PARTY.md`](THIRD_PARTY.md).

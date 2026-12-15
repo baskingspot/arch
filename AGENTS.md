@@ -9,20 +9,37 @@ incubating: unstable, with no promises about its API.
 
 The package has four parts:
 
-- `src/x86.zig` reads CPUID and XCR0 into a `std.Target.Cpu.Feature.Set`.
-- `src/level.zig` holds the standard x86-64 levels, shared by `build.zig` and
-  runtime code.
-- `src/root.zig` has `detect`, `select`, `resolve`, and `install`.
-- `build.zig` has `addVariants` (objects per level) and `addResolved` (the
-  generated module of function pointers, installed from `.init_array`).
+- `src/x86.zig` reads CPUID and XCR0 once through an atomic once state and
+  returns a `std.Target.Cpu.Feature.Set` with the x86 features the CPUID
+  leaves describe. XCR0 gates AVX, AVX-512, AMX, and APX.
+- `src/level.zig` defines `Level` as data: `id`, `model`, `add`, and `need`.
+  The standard x86-64 psABI levels are constants in `x86_64.levels`; a
+  library can add its own levels, such as v4 plus AVX-512 extensions or a
+  tuned CPU model.
+- `src/root.zig` has `detect`, `install`, and `resolve`, and re-exports
+  `Info`, `Level`, `x86_64`, and `symbol`.
+- `build.zig` has `addVariants` (one object per level) and `addResolved` (the
+  generated module of function pointers, installed before `main`).
 
 `src/internal.zig` and `src/wrapper.zig` are the per-variant object wrapper.
-They export every `pub callconv(.c)` function under a level-suffixed hidden
-symbol.
+They export named `pub callconv(.c)` functions under level-suffixed hidden
+symbols. With a manifest, `verify` compares each manifest function pointer
+type against the kernel's actual function type at comptime, so a mismatch
+fails the build instead of linking a wrong ABI.
+
+`addResolved` embeds the caller's level list in the generated module, emits
+an init entry in `.init_array` on ELF or `__DATA,__mod_init_func` on Mach-O,
+and installs the selected pointers before `main`. The table starts at the
+last (fallback) level, so a call before installation is correct. On targets
+with no supported init section (non-x86 or COFF) the generated module
+re-exports the source functions directly.
 
 `test/lib` and `test/app` are the consumer fixture: a library that exposes a
-generated `fast` module, and an app that imports it. `just test` builds the
-app for `x86_64-linux-musl` and runs it under qemu with Nehalem and Haswell.
+generated `fast` module with a custom v4-ext level, and an app that imports
+it. `test/bad-api` is a compile-fail fixture for a mismatched manifest.
+`just test` builds the app for `x86_64-linux-musl`, runs it under qemu with
+Nehalem, Westmere, Haswell, and Skylake-Server, and checks the bad manifest
+fails.
 
 The design and the open questions are in `docs/slop/dispatch.md`. The README
 must not link that file.

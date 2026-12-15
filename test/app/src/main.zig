@@ -11,10 +11,11 @@ pub fn main(init: std.process.Init) !void {
     const expected = 100 * 101 / 2;
 
     const got = fast.sum(&bytes, bytes.len);
+    const level_name = if (fast.selected_level) |lvl| lvl.id else "none";
 
     print(
         "selected={s} sum={d} expected={d}\n",
-        .{ @tagName(fast.selected_level orelse .baseline), got, expected },
+        .{ level_name, got, expected },
     );
     if (got != expected) return error.WrongSum;
 }

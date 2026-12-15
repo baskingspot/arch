@@ -1,0 +1,16 @@
+.{
+    .name = .arch_bad_api,
+    .version = "0.0.0",
+    .minimum_zig_version = "0.17.1",
+    .fingerprint = 0x4d183ec85a49a541,
+    .dependencies = .{
+        .arch = .{
+            .path = "../..",
+        },
+    },
+    .paths = .{
+        "build.zig",
+        "build.zig.zon",
+        "src",
+    },
+}
