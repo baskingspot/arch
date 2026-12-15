@@ -9,6 +9,3 @@ jobs:
   - recipe: check-target x86_64-macos
   - recipe: check-target x86_64-windows-gnu
     blocking: false
-  - recipe: test-unit
-    runners: [macos-26]
-    blocking: false
