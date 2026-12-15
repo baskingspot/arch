@@ -265,6 +265,7 @@ fn decode(raw: Raw) Info {
     const has_avx10 = bit(raw.leaf7_1.edx, 19);
     set(&info.features, .avx10_1, has_avx10 and avx10_ver >= 1);
     set(&info.features, .avx10_2, has_avx10 and avx10_ver >= 2);
+    info.features.populateDependencies(std.Target.Cpu.Arch.x86_64.allFeaturesList());
     return info;
 }
 
@@ -412,6 +413,13 @@ test "decode covers xsave subleaves, ptwrite, widekl, and AVX10" {
     try testing.expect(info.has(.widekl));
     try testing.expect(info.has(.avx10_1));
     try testing.expect(info.has(.avx10_2));
+}
+
+test "derived features follow their dependencies" {
+    const info = decode(haswell());
+    try testing.expect(info.has(.sse4_2));
+    try testing.expect(info.has(.crc32));
+    try testing.expect(info.has(.avx2));
 }
 
 test "AMD vendor and family/model decoding" {
