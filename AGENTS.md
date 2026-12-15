@@ -56,7 +56,8 @@ generated module re-exports the source functions directly.
 generated `fast` module with a custom x86-64 v4-ext level and custom aarch64
 sve2-wide level, plus a second generated copy (`fast2`, derived prefix) and a
 manual-init copy (`fast3`, `auto_init = false`) that checks the fallback
-before `init()`. `test/bad-api` is a compile-fail fixture for a mismatched
+before `init()`. `just bench` builds `test/bench` and measures direct, plain-pointer, and
+generated-pointer call overhead on the host. `test/bad-api` is a compile-fail fixture for a mismatched
 manifest. `just test` runs the x86-64 fixture under qemu with Nehalem,
 Westmere, Haswell, and Skylake-Server, runs the aarch64 fixture under qemu
 with CPU feature and SVE vector-length variants, and checks the bad manifest

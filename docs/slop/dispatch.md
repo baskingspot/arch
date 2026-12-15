@@ -140,23 +140,23 @@ select that level and fault. A codegen audit is the defense.
 
 ## Next
 
-- Wire the qemu CPU-model matrix into CI and add the cross-target compiles.
-- Add Mach-O and COFF init-array section names.
-- aarch64 HWCAP detection, then SVE with vector-length dispatch.
+- Windows COFF init and dispatch (currently the direct source fallback).
 - Lift utf's `call` and word ABI for Zig-signature functions.
 - Migrate fastmem's CPUID and utf's `detectX86` to `arch`.
+- Graduate the repo: docs site, logos, audit, first release.
 
 ## Dispatch overhead measurement
 
 `just bench` runs `test/bench`, a 20-million-call loop comparing a direct
 `noinline` C-ABI function, a plain function-pointer call, and a call through
-a generated module. On the aarch64 Linux test host (NixOS, 2026-12-15,
-ReleaseFast, `-Dcpu=baseline`):
+a generated module. Measured 2026-12-15 on ReleaseFast `-Dcpu=baseline`:
 
 ```text
-iterations=20000000 direct=1.567ns plain=1.572ns generated=1.528ns
+x86-64 CI runner:  direct=1.368ns plain=1.364ns generated=1.363ns
+aarch64 CI runner: direct=1.517ns plain=1.573ns generated=1.757ns
+Neoverse-V3 host:  direct=1.567ns plain=1.572ns generated=1.528ns
 ```
 
-The generated pointer call is a load and an indirect call; on this host it
-is at parity with the direct and plain-pointer calls. Run the same fixture
-on an x86-64 host with `just bench` for the x86-64 number.
+The generated call is a load and an indirect call. It holds parity on x86-64
+and on the Neoverse-V3 host; the aarch64 CI runner reads 0.24 ns higher than
+the direct call.
