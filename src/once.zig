@@ -1,15 +1,19 @@
-//! One-time initialization with an atomic fast path.
+//! Internal one-time initialization with an atomic fast path.
 //!
-//! The first caller runs `init`; concurrent callers wait for it and read the
-//! published value. The fast path is one acquire load. No allocator and no
-//! blocking primitive: the wait is a spin loop, so an initializer that never
-//! returns would deadlock, and it must not call `memcpy`, `memset`, or
-//! `memmove`.
+//! This file is not re-exported by `root.zig`; `Cached` is not part of the
+//! package API. The first caller runs `init`; concurrent callers wait for it
+//! and read the published value. The fast path is one acquire load. No
+//! allocator and no blocking primitive: the wait is a spin loop, so an
+//! initializer that never returns would deadlock, and it must not allocate
+//! or call `memcpy`, `memset`, or `memmove`. A recursive or registering
+//! initializer is not supported.
 
 const std = @import("std");
 const atomic = std.atomic;
 const testing = std.testing;
 
+/// Internal to the detectors; do not expose this type outside the package.
+/// The initializer contract is described at the top of this file.
 pub fn Cached(comptime T: type, comptime init: fn () T) type {
     return struct {
         const Self = @This();

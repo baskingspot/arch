@@ -7,7 +7,7 @@ default:
 
 [doc("Unit tests, the generated module under the qemu CPU models, and the manifest checks")]
 [group("test")]
-test: test-consumer test-aarch64 test-modes test-negative test-cache
+test: test-consumer test-aarch64 test-modes test-dispatch test-static test-codegen test-codegen-negative test-negative test-cache
     zig build test --summary all
 
 [doc("The generated module on aarch64 under qemu CPU models")]
@@ -18,6 +18,46 @@ test-aarch64:
     cd test/app && qemu-aarch64 -cpu max,sve=off ./zig-out/bin/arch-consumer > /tmp/arch-nosve.out 2>&1 && grep -q '^selected=crypto tag=2 ' /tmp/arch-nosve.out
     cd test/app && qemu-aarch64 -cpu max,sve-max-vq=1 ./zig-out/bin/arch-consumer > /tmp/arch-sve16.out 2>&1 && grep -q '^selected=sve2 tag=4 ' /tmp/arch-sve16.out
     cd test/app && qemu-aarch64 -cpu max,sve-max-vq=2 ./zig-out/bin/arch-consumer > /tmp/arch-sve32.out 2>&1 && grep -q '^selected=sve2-wide tag=4 ' /tmp/arch-sve32.out
+
+[doc("Direct compilation for named CPUs, forced runtime dispatch, and filtered levels")]
+[group("test")]
+test-dispatch:
+    cd test/app && zig build -Dtarget=x86_64-linux-musl -Dcpu=haswell -Doptimize=ReleaseFast
+    cd test/app && qemu-x86_64 -cpu Haswell ./zig-out/bin/arch-consumer > /tmp/arch-direct-x86.out 2>&1 && grep -q '^selected=none tag=3 .*dispatched=false$' /tmp/arch-direct-x86.out
+    cd test/app && zig build -Dtarget=x86_64-linux-musl -Dcpu=haswell -Dlib_force_runtime=true -Doptimize=ReleaseFast
+    cd test/app && qemu-x86_64 -cpu Haswell ./zig-out/bin/arch-consumer > /tmp/arch-runtime-x86.out 2>&1 && grep -q '^selected=v3 tag=3 .*dispatched=true$' /tmp/arch-runtime-x86.out
+    cd test/app && zig build -Dtarget=x86_64-linux-musl -Dcpu=x86_64_v3 -Doptimize=ReleaseFast
+    cd test/app && qemu-x86_64 -cpu Haswell ./zig-out/bin/arch-consumer > /tmp/arch-v3-target.out 2>&1 && grep -q '^selected=v3 tag=3 sum=5050 expected=5050 second_tag=3 second_sum=5050 before_tag=3 before_sum=5050 before_null=true after_tag=3 after_sum=5050 dispatched=true$' /tmp/arch-v3-target.out
+    cd test/app && zig build -Dtarget=aarch64-linux-musl -Dcpu=cortex_a72 -Doptimize=ReleaseFast
+    cd test/app && qemu-aarch64 -cpu cortex-a72 ./zig-out/bin/arch-consumer > /tmp/arch-direct-arm.out 2>&1 && grep -q '^selected=none tag=2 .*dispatched=false$' /tmp/arch-direct-arm.out
+    cd test/app && zig build -Dtarget=aarch64-linux-musl -Dcpu=cortex_a72 -Dlib_force_runtime=true -Doptimize=ReleaseFast
+    cd test/app && qemu-aarch64 -cpu cortex-a72 ./zig-out/bin/arch-consumer > /tmp/arch-runtime-arm.out 2>&1 && grep -q '^selected=crypto tag=2 .*dispatched=true$' /tmp/arch-runtime-arm.out
+
+[doc("The generated module in a static library with --gc-sections and a pre-constructor probe")]
+[group("test")]
+test-static:
+    cd test/static && zig build -Dtarget=x86_64-linux-musl -Dcpu=baseline -Doptimize=ReleaseFast
+    cd test/static && qemu-x86_64 -cpu Haswell ./zig-out/bin/static-app > /tmp/arch-static-x86.out 2>&1 && grep -q '^pre_tag=1 pre_selected=false pre_sum=5050 post_tag=3 selected=true sum=5050$' /tmp/arch-static-x86.out
+    cd test/static && zig build -Dtarget=aarch64-linux-musl -Dcpu=baseline -Doptimize=ReleaseFast
+    cd test/static && qemu-aarch64 -cpu cortex-a72 ./zig-out/bin/static-app > /tmp/arch-static-arm.out 2>&1 && grep -q '^pre_tag=1 pre_selected=false pre_sum=5050 post_tag=2 selected=true sum=5050$' /tmp/arch-static-arm.out
+
+[doc("Audit emitted instructions of the generated variant objects against each level need set")]
+[group("test")]
+test-codegen:
+    rm -rf test/codegen/zig-out
+    cd test/codegen && zig build -Dtarget=x86_64-linux-musl -Dcpu=baseline -Doptimize=ReleaseFast
+    python3 test/codegen/check.py test/codegen/zig-out/manifest.txt
+    rm -rf test/codegen/zig-out
+    cd test/codegen && zig build -Dtarget=aarch64-linux-musl -Dcpu=baseline -Doptimize=ReleaseFast
+    python3 test/codegen/check.py test/codegen/zig-out/manifest.txt
+
+[doc("The codegen audit must reject a level that emits an instruction outside its need set")]
+[group("test")]
+test-codegen-negative:
+    rm -rf test/codegen/zig-out
+    @sh -c 'cd test/codegen && zig build -Dtarget=x86_64-linux-musl -Dcpu=baseline -Dbad=true -Doptimize=ReleaseFast >/dev/null 2>&1 && ! python3 check.py zig-out/manifest.txt'
+    rm -rf test/codegen/zig-out
+    @sh -c 'cd test/codegen && zig build -Dtarget=aarch64-linux-musl -Dcpu=baseline -Dbad=true -Doptimize=ReleaseFast >/dev/null 2>&1 && ! python3 check.py zig-out/manifest.txt'
 
 [doc("The consumer fixture in Debug and ReleaseSafe")]
 [group("test")]
@@ -32,6 +72,13 @@ test-modes:
 test-cache:
     zig build check --cache-poison=disallowed
     cd test/app && zig build -Dtarget=x86_64-linux-musl -Dcpu=baseline --cache-poison=disallowed
+
+[doc("Unit tests and the aarch64-macos detection fixture on a native macOS runner")]
+[group("test")]
+test-macos:
+    zig build test --summary all
+    cd test/runtime && zig build -Doptimize=ReleaseFast
+    cd test/runtime && ./zig-out/bin/arch-runtime
 
 [doc("Unit tests only, for hosts with no qemu")]
 [group("test")]
@@ -57,6 +104,8 @@ test-consumer:
 check-target TARGET:
     zig build check -Dtarget={{ TARGET }}
     cd test/app && zig build -Dtarget={{ TARGET }} -Dcpu=baseline -Doptimize=ReleaseFast
+    cd test/static && zig build -Dtarget={{ TARGET }} -Dcpu=baseline -Doptimize=ReleaseFast
+    cd test/runtime && zig build -Dtarget={{ TARGET }} -Dcpu=baseline -Doptimize=ReleaseFast
 
 [doc("Measure direct, plain-pointer, and generated-pointer call overhead on this host")]
 [group("bench")]

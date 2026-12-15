@@ -3,7 +3,12 @@ const std = @import("std");
 pub fn build(b: *std.Build) void {
     const target = b.standardTargetOptions(.{});
     const optimize = b.standardOptimizeOption(.{});
-    const dep = b.dependency("lib", .{ .target = target, .optimize = optimize });
+    const force_runtime = b.option(bool, "lib_force_runtime", "force lib runtime") orelse false;
+    const dep = b.dependency("lib", .{
+        .target = target,
+        .optimize = optimize,
+        .force_runtime = force_runtime,
+    });
 
     const exe = b.addExecutable(.{
         .name = "arch-consumer",

@@ -1,0 +1,16 @@
+.{
+    .name = .arch_runtime,
+    .version = "0.0.0",
+    .minimum_zig_version = "0.17.1",
+    .fingerprint = 0x77cba39af1524dec,
+    .dependencies = .{
+        .arch = .{
+            .path = "../..",
+        },
+    },
+    .paths = .{
+        "build.zig",
+        "build.zig.zon",
+        "src",
+    },
+}

@@ -33,7 +33,11 @@
             ];
 
             # qemu runs the x86_64 consumer fixture on an aarch64 host.
-            packages = with pkgs; [ qemu ];
+            # llvm-objdump reads x86_64 and aarch64 objects alike.
+            packages = with pkgs; [
+              qemu
+              llvmPackages.bintools-unwrapped
+            ];
           };
         };
     };

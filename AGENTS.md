@@ -10,28 +10,39 @@ incubating: unstable, with no promises about its API.
 The package has four parts:
 
 - `src/once.zig` is the atomic one-time cache used by both detectors: one
-  caller initializes, racing callers wait on the ready load.
+  caller initializes, racing callers wait on the ready load. It is internal
+  and not re-exported by `root.zig`; the initializer must not allocate or
+  call `memcpy`, `memset`, or `memmove`.
 - `src/x86.zig` reads CPUID and XCR0 once and returns a
   `std.Target.Cpu.Feature.Set` with the x86 features the CPUID leaves
   describe. XCR0 gates AVX, AVX-512, AMX, and APX.
 - `src/aarch64.zig` reads Linux HWCAP/HWCAP2/HWCAP3 or macOS sysctls into an
   `EnumSet` of aarch64 features, records MIDR implementer and part on
-  Linux, and reads the SVE vector length with `cntb`. It also holds the
-  standard aarch64 levels (baseline, crypto, SVE, SVE2), and `select`
-  applies `min_sve_bytes` to the vector length.
-- `src/level.zig` defines `Level` as data: `id`, `model`, `add`, and `need`.
-  The standard x86-64 psABI levels are constants in `x86_64.levels`; a
-  library can add its own levels, such as v4 plus AVX-512 extensions or a
-  tuned CPU model.
+  Linux, and reads the SVE vector length with `cntb`. Without libc it reads
+  `std.os.linux.elf_aux_maybe`, then falls back to `/proc/self/auxv` so a
+  static library sees the startup entries. It also holds the standard
+  aarch64 levels (baseline, crypto, SVE, SVE2), and `select` applies
+  `min_sve_bytes` to the vector length.
+- `src/level.zig` defines x86-64 `Level` as data: `id`, `model`, `add`, and
+  `need`. `arch.aarch64.Level` adds `min_sve_bytes`. The standard x86-64
+  psABI levels are constants in `x86_64.levels`; a library can add its own
+  levels, such as v4 plus AVX-512 extensions or a tuned CPU model.
 - `src/root.zig` has `detect`, `install`, and `resolve`, and re-exports
   `Info`, `Level`, `x86_64`, `aarch64`, and `symbol`. `Level` is generic over
   a feature enum; `arch.x86_64.Level` and `arch.aarch64.Level` are the two
   concrete types.
-- `build.zig` has `addVariants` (one object per level) and `addResolved` (the
-  generated module of function pointers, installed before `main`) for both
-  x86-64 and aarch64. `addResolved` accepts `auto_init = false` to skip the
-  constructor and expose `init()` for callers that need the conventional
-  startup order; the table starts at the fallback level either way.
+- `build.zig` has `addVariants` (one object per level; returns the objects)
+  and `addResolved` (the generated module of function pointers, installed
+  before `main`) for both x86-64 and aarch64. `addResolved` accepts
+  `auto_init = false` to skip the constructor and expose `init()` for callers
+  that need the conventional startup order, and `.dispatch = .auto |
+  .runtime | .native` (default `.auto`). `.auto` compiles directly for a
+  native or named CPU, and builds the runtime table for a generic or
+  baseline target; `.runtime` forces the table; `.native` forces direct
+  compilation. `dispatchByDefault(target)` exposes the `.auto` rule. On the
+  runtime path, levels already satisfied by the target CPU are skipped and
+  the target's own level is the fallback. The generated module exports
+  `dispatched` (true for a runtime table, false for direct).
 
 `src/internal.zig` and `src/wrapper.zig` are the per-variant object wrapper.
 They export named `pub callconv(.c)` functions under level-suffixed hidden
@@ -41,7 +52,9 @@ fails the build instead of linking a wrong ABI.
 
 On ELF, `addResolved` writes the init entry as a generated `.S` file in
 `.init_array`; Zig 0.17.1 Debug pads separate `linksection` globals to 16
-bytes, which makes a null entry between modules. Mach-O uses the Zig
+bytes, which makes a null entry between modules. The generated module also
+exports a hidden reference to the `.S` entry so a static-library archive
+pulls it in, and `--gc-sections` keeps `.init_array`. Mach-O uses the Zig
 `linksection("__DATA,__mod_init_func")` variable.
 
 `addResolved` embeds the caller's level list in the generated module,
@@ -56,12 +69,23 @@ generated module re-exports the source functions directly.
 generated `fast` module with a custom x86-64 v4-ext level and custom aarch64
 sve2-wide level, plus a second generated copy (`fast2`, derived prefix) and a
 manual-init copy (`fast3`, `auto_init = false`) that checks the fallback
-before `init()`. `just bench` builds `test/bench` and measures direct, plain-pointer, and
-generated-pointer call overhead on the host. `test/bad-api` is a compile-fail fixture for a mismatched
-manifest. `just test` runs the x86-64 fixture under qemu with Nehalem,
-Westmere, Haswell, and Skylake-Server, runs the aarch64 fixture under qemu
-with CPU feature and SVE vector-length variants, and checks the bad manifest
-fails.
+before `init()`. `just test-dispatch` builds named-CPU direct modules, forced
+runtime modules, and a filtered higher-target module. `test/static` links the
+generated module from a static library into an executable with
+`--gc-sections`; an earlier init-array probe checks the fallback before the
+constructor and the main checks that the host's best level was installed.
+`test/codegen` builds variant objects and installs them with a manifest;
+`test/codegen/check.py` disassembles them with `llvm-objdump` and checks
+emitted instructions against each level's `need` set. `just test-codegen`
+runs the audit, and `just test-codegen-negative` builds levels whose `need`
+omits an emitted feature and checks that the audit rejects them.
+`test/runtime` is the macOS aarch64 detection fixture. `just bench` builds
+`test/bench` and measures direct, plain-pointer, and generated-pointer call
+overhead on the host. `test/bad-api` is a compile-fail fixture for a
+mismatched manifest. `just test` runs the x86-64 fixture under qemu with
+Nehalem, Westmere, Haswell, and Skylake-Server, runs the aarch64 fixture under
+qemu with CPU feature and SVE vector-length variants, runs the dispatch,
+static, codegen, and bad-manifest checks, and checks the bad manifest fails.
 
 The design and the open questions are in `docs/slop/dispatch.md`. The README
 must not link that file.

@@ -7,6 +7,21 @@ All notable changes to arch are recorded here. The format follows
 
 ### Added
 
+- `addResolved` takes `.dispatch = .auto | .runtime | .native`. `.auto`
+  compiles the source directly for a native or named CPU target and keeps the
+  runtime table for baseline/generic targets; `.runtime` and `.native` force
+  either mode. Generated modules export `dispatched`; direct modules have no
+  variant objects or init entry, and `selected_level` is null. On the runtime
+  path, levels already satisfied by the target CPU are not built.
+  `arch.dispatchByDefault(target)` exposes the `.auto` rule.
+- `addVariants` returns the compiled objects. `test/codegen` and its
+  `check.py` audit emitted instructions against level `need` sets;
+  `just test-codegen` runs it and `just test-codegen-negative` verifies it
+  rejects a mismatched level.
+- `test/static` links the generated module from a static library with
+  `--gc-sections`; the init entry survives, the fallback runs before the
+  constructor, and the selected level installs after startup. `test/runtime`
+  checks aarch64 macOS detection on an Apple Silicon CI runner.
 - `arch.detect()` reads CPUID and XCR0 and returns a runtime feature set. The
   first call initializes through an atomic state, so concurrent callers wait
   for one result. It returns `*const Info`.
@@ -37,12 +52,17 @@ All notable changes to arch are recorded here. The format follows
   embeds the caller's level list, and installs the best level from
   `.init_array` on ELF or `__DATA,__mod_init_func` on Mach-O. The fallback
   entry is installed first, so a call before initialization is safe.
+  `x86_64.Level` no longer carries an unused `min_sve_bytes` field; that
+  field belongs only to `aarch64.Level`.
 - `arch.install()` and `arch.resolve()` accept custom level lists.
 - The manifest is checked at build time: a missing function, a missing
   `callconv(.c)`, or a signature mismatch fails compilation. `test/bad-api`
   covers the mismatch.
 - Non-x86 and COFF targets re-export the source functions directly instead
   of trying to compile x86-64 objects.
+- On Linux without libc, aarch64 auxv lookup falls back to `/proc/self/auxv`
+  so a static library sees the startup entries. Static libraries also keep
+  the generated ELF init entry through a hidden anchor reference.
 - `addResolved` derives a unique symbol prefix from the package identity when
   `prefix` is omitted. Safety panics in variant objects forward to the main
   module's handler, so Debug and ReleaseSafe builds do not link a copy of

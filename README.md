@@ -20,10 +20,10 @@ This is incubating. The API will change, and it is not ready to depend on.
 - `arch.addResolved()` generates a module of function pointers, typed by a
   small manifest, and installs the best level before `main`.
 
-`Level` is data: an id, a CPU model, extra features to compile with, the
-features a host must have to run the level, and an optional minimum SVE
-vector length in bytes. The standard x86-64 levels are `arch.x86_64.levels`;
-the standard aarch64 levels are `arch.aarch64.levels`. A library can add its
+`Level` is data: an id, a CPU model, extra features to compile with, and the
+features a host must have to run the level. The aarch64 level adds an optional
+minimum SVE vector length in bytes. The standard x86-64 levels are
+`arch.x86_64.levels`; the standard aarch64 levels are `arch.aarch64.levels`. A library can add its
 own list, such as v4 plus AVX-512 extensions or an SVE kernel that needs a
 wider vector.
 
@@ -68,20 +68,45 @@ No `detect`, no `resolve`, and no arch dependency in the consumer. `prefix`
 is optional; when omitted, the generated symbol prefix is derived from the
 package identity so two copies in one link do not collide.
 
+`addResolved` chooses how the module is built with `.dispatch`:
+
+- `.auto` (the default) builds the runtime table for a generic or baseline
+  target, and compiles the source directly for a native or named CPU model.
+- `.runtime` always builds the level objects and the runtime table.
+- `.native` always compiles the source directly for the target CPU.
+
+A consumer can select a named CPU with the standard target option, for
+example `-Dcpu=haswell` or `-Dcpu=neoverse_v2`. In the direct case there are
+no variant objects, no init entry, and no indirect call: `selected_level` is
+null, `dispatched` is false, and `init()` is a no-op. The generated module
+exports `dispatched` so code can tell the two modes apart. On the runtime
+path, levels whose requirements the target CPU already satisfies are not
+compiled; the target's own level is the fallback. `arch.dispatchByDefault`
+exposes the same target rule for libraries that want their own build
+option.
+
 ## What works
 
 x86-64 and aarch64 on Linux ELF; x86-64 and aarch64 on macOS Mach-O. The
 generated module installs the selected level from `.init_array` or
 `__DATA,__mod_init_func`. The table starts at the fallback symbol, so a call
 before installation, or on a target with no init section, is correct and
-runs the fallback level. On other targets and COFF the generated module
-calls the source directly.
+runs the fallback level. The init entry also survives linking from a static
+library with `--gc-sections`; `just test-static` checks that, including the
+fallback before the constructor runs. On other targets and COFF the generated
+module calls the source directly.
 
 x86-64 detection reads CPUID leaves 1, 7 (both subleaves), 0xD, 0x14, 0x19,
 0x24, and the extended leaves, gated by XCR0, and runs once through an atomic
 state. aarch64 detection reads Linux HWCAP/HWCAP2/HWCAP3 or macOS sysctls,
 exposes the feature set, MIDR implementer/part, and SVE vector length, and
-also runs once. aarch64 levels select by feature set and SVE vector length.
+also runs once. On Linux without libc, a static library falls back to
+`/proc/self/auxv` when the executable startup did not populate
+`std.os.linux.elf_aux_maybe`. aarch64 levels select by feature set and SVE
+vector length. `just test-macos` runs the macOS detection fixture and the
+unit tests on an Apple Silicon runner; `just test-codegen` disassembles the
+generated variant objects and checks every emitted instruction class against
+that level's `need` set.
 
 ## Install
 

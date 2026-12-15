@@ -23,17 +23,20 @@ pub fn main(init: std.process.Init) !void {
     const after_tag = fast3.tag();
     const after_sum = fast3.sum(&bytes, bytes.len);
     const level_name = if (fast.selected_level) |lvl| lvl.id else "none";
+    const dispatched = fast.dispatched;
 
     print(
         "selected={s} tag={d} sum={d} expected={d} second_tag={d} second_sum={d} " ++
-            "before_tag={d} before_sum={d} before_null={} after_tag={d} after_sum={d}\n",
+            "before_tag={d} before_sum={d} before_null={} after_tag={d} after_sum={d} " ++
+            "dispatched={}\n",
         .{
             level_name, tag,        got,               expected,  tag2,      got2,
-            before_tag, before_sum, before_level_null, after_tag, after_sum,
+            before_tag, before_sum, before_level_null, after_tag, after_sum, dispatched,
         },
     );
     if (got != expected or got2 != expected) return error.WrongSum;
     if (before_sum != expected or after_sum != expected) return error.WrongSum;
-    if (before_tag != 1 or !before_level_null) return error.WrongFallback;
+    if (!before_level_null) return error.WrongFallback;
     if (after_tag != tag) return error.WrongInstall;
+    if (dispatched and before_tag != 1 and before_tag != tag) return error.WrongFallback;
 }

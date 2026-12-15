@@ -5,6 +5,33 @@ const level = @import("src/level.zig");
 
 pub const aarch64 = aarch64_mod;
 pub const aarch64_levels = aarch64_mod.levels;
+
+/// How `addResolved` chooses between the runtime table and compiling the
+/// source for the target CPU.
+pub const Dispatch = enum {
+    /// Dispatch for generic/baseline targets; compile directly for native or
+    /// named CPU targets.
+    auto,
+    /// Always build the runtime table.
+    runtime,
+    /// Always compile the source for the target CPU.
+    native,
+};
+
+/// The `.auto` rule for a resolved target: runtime dispatch on a generic or
+/// baseline x86-64/aarch64 target, direct compilation for a native or named
+/// CPU model.
+pub fn dispatchByDefault(target: std.Build.ResolvedTarget) bool {
+    if (target.query.isNativeCpu()) return false;
+    const cpu = target.result.cpu;
+    return switch (cpu.arch) {
+        .x86_64 => cpu.model == std.Target.Cpu.Model.baseline(cpu.arch, target.result.os) or
+            std.mem.startsWith(u8, cpu.model.name, "x86_64"),
+        .aarch64 => cpu.model == std.Target.Cpu.Model.baseline(cpu.arch, target.result.os) or
+            std.mem.eql(u8, cpu.model.name, "generic"),
+        else => false,
+    };
+}
 pub const x86_64 = level.x86_64;
 pub const Level = level.x86_64.Level;
 pub const x86_64_levels = level.x86_64.levels;
@@ -113,6 +140,32 @@ fn featureSetFor(comptime FeatureT: type, features: []const FeatureT) std.Target
     return set;
 }
 
+fn targetFeatureSet(
+    comptime FeatureT: type,
+    target: std.Build.ResolvedTarget,
+) std.Target.Cpu.Feature.Set {
+    var set = target.result.cpu.features;
+    const arch: std.Target.Cpu.Arch = if (FeatureT == std.Target.x86.Feature) .x86_64 else .aarch64;
+    set.populateDependencies(arch.allFeaturesList());
+    return set;
+}
+
+/// Levels best first; drop levels whose requirements the target CPU already
+/// satisfies, keeping the highest such level as the fallback.
+fn dispatchLevels(
+    comptime LevelT: type,
+    levels: []const LevelT,
+    target: std.Build.ResolvedTarget,
+) []const LevelT {
+    const FeatureT = FeatureType(LevelT);
+    const have = targetFeatureSet(FeatureT, target);
+    for (levels, 0..) |lvl, i| {
+        const need = featureSetFor(FeatureT, lvl.need);
+        if (have.isSuperSetOf(need)) return levels[0 .. i + 1];
+    }
+    return levels;
+}
+
 fn validateLevels(comptime LevelT: type, levels: []const LevelT) void {
     const FeatureT = FeatureType(LevelT);
     const is_x86 = FeatureT == std.Target.x86.Feature;
@@ -189,7 +242,11 @@ fn writeLevels(w: *std.Io.Writer, comptime LevelT: type, levels: []const LevelT)
         try writeFeatureList(w, lvl.add);
         try w.writeAll(",\n        .need = ");
         try writeFeatureList(w, lvl.need);
-        try w.print(",\n        .min_sve_bytes = {d},\n", .{lvl.min_sve_bytes});
+        if (comptime @hasField(LevelT, "min_sve_bytes")) {
+            try w.print(",\n        .min_sve_bytes = {d},\n", .{lvl.min_sve_bytes});
+        } else {
+            try w.writeAll(",\n");
+        }
         try w.writeAll("    },\n");
     }
     try w.writeAll("};\n");
@@ -246,6 +303,7 @@ fn generateArch(
             },
         ) catch @panic("OOM");
     }
+    w.writeAll("\npub const dispatched: bool = true;\n") catch @panic("OOM");
     w.print(
         "\npub fn init() callconv(.c) void {{\n" ++
             "    const chosen = {s}.select(&levels) orelse levels[levels.len - 1];\n" ++
@@ -270,6 +328,16 @@ fn generateArch(
                 "comptime {{\n    @export(&init, .{{ .name = \"{f}\", " ++
                     ".visibility = .hidden }});\n}}\n",
                 .{std.zig.fmtString(b.fmt("{s}_init", .{prefix}))},
+            ) catch @panic("OOM");
+            w.print(
+                "var init_anchor: *const u8 = @extern(*const u8, .{{ .name = \"{f}\", " ++
+                    ".visibility = .hidden }});\n" ++
+                    "comptime {{\n    @export(&init_anchor, .{{ .name = \"{f}\", " ++
+                    ".visibility = .hidden }});\n}}\n",
+                .{
+                    std.zig.fmtString(b.fmt("{s}_init_entry", .{prefix})),
+                    std.zig.fmtString(b.fmt("{s}_init_anchor", .{prefix})),
+                },
             ) catch @panic("OOM");
         } else {
             w.print(
@@ -316,6 +384,7 @@ fn generateDirect(
             "const source = @import(\"source\");\n" ++
             "const arch_internal = @import(\"arch_internal\");\n\n" ++
             "pub const selected_level: ?arch.{s}.Level = null;\n" ++
+            "pub const dispatched: bool = false;\n" ++
             "pub fn init() callconv(.c) void {{}}\n" ++
             "comptime {{\n    arch_internal.verify(source, api, ",
         .{ module_name, arch_name },
@@ -336,7 +405,7 @@ pub fn addVariants(
     dep: *std.Build.Dependency,
     module: *std.Build.Module,
     options: anytype,
-) void {
+) []const *std.Build.Step.Compile {
     const OptionsT = @TypeOf(options);
     const levels = options.levels[0..];
     const LevelT = LevelOf(@TypeOf(options.levels));
@@ -375,7 +444,8 @@ pub fn addVariants(
     else
         null;
 
-    for (levels) |level_| {
+    const objects = b.allocator.alloc(*std.Build.Step.Compile, levels.len) catch @panic("OOM");
+    for (levels, 0..) |level_, i| {
         var query = resolved.query;
         query.cpu_model = .{ .explicit = level_.model };
         query.cpu_features_add = featureSetFor(FeatureT, level_.add);
@@ -421,7 +491,9 @@ pub fn addVariants(
         });
         object.link_function_sections = true;
         module.addObject(object);
+        objects[i] = object;
     }
+    return objects;
 }
 
 pub fn addResolved(
@@ -463,8 +535,18 @@ pub fn addResolved(
     validatePrefix(prefix);
 
     const target_arch = options.target.result.cpu.arch;
-    const dispatch = levels.len != 0 and target_arch == level_arch and
+    const policy: Dispatch = if (comptime @hasField(OptionsT, "dispatch"))
+        options.dispatch
+    else
+        .auto;
+    const wants_dispatch = switch (policy) {
+        .auto => dispatchByDefault(options.target),
+        .runtime => true,
+        .native => false,
+    };
+    const dispatch = wants_dispatch and levels.len != 0 and target_arch == level_arch and
         (options.target.result.ofmt == .elf or options.target.result.ofmt == .macho);
+    const active_levels = if (dispatch) dispatchLevels(LevelT, levels, options.target) else levels;
     const section = switch (options.target.result.ofmt) {
         .elf => ".init_array",
         .macho => "__DATA,__mod_init_func",
@@ -472,7 +554,7 @@ pub fn addResolved(
     };
 
     const generated = if (dispatch)
-        generateArch(b, LevelT, levels, names, prefix, section, auto_init)
+        generateArch(b, LevelT, active_levels, names, prefix, section, auto_init)
     else
         generateDirect(b, target_arch, options.name, names);
 
@@ -499,15 +581,18 @@ pub fn addResolved(
                 b.fmt("{s}_init.S", .{prefix}),
                 b.fmt(
                     ".section .init_array,\"aw\",@init_array\n" ++
-                        ".balign 8\n.quad {s}_init\n",
-                    .{prefix},
+                        ".balign 8\n.quad {s}_init\n" ++
+                        ".globl {s}_init_entry\n" ++
+                        ".hidden {s}_init_entry\n" ++
+                        "{s}_init_entry:\n",
+                    .{ prefix, prefix, prefix, prefix },
                 ),
             );
             fast.addAssemblyFile(init_asm);
         }
-        addVariants(b, dep, fast, .{
+        _ = addVariants(b, dep, fast, .{
             .source = options.source,
-            .levels = options.levels,
+            .levels = active_levels,
             .prefix = prefix,
             .imports = imports,
             .api = options.api,

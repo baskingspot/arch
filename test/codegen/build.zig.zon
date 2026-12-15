@@ -1,0 +1,16 @@
+.{
+    .name = .arch_codegen,
+    .version = "0.0.0",
+    .minimum_zig_version = "0.17.1",
+    .fingerprint = 0xe3af43cc9ad20973,
+    .dependencies = .{
+        .arch = .{
+            .path = "../..",
+        },
+    },
+    .paths = .{
+        "build.zig",
+        "build.zig.zon",
+        "src",
+    },
+}

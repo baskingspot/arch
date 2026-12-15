@@ -20,7 +20,6 @@ const x86_levels = [_]arch.x86_64.Level{
         .model = &x86.cpu.x86_64_v4,
         .add = &v4_ext,
         .need = v4_ext_need,
-        .min_sve_bytes = 0,
     },
     arch.x86_64.v4,
     arch.x86_64.v3,
@@ -34,6 +33,7 @@ fn add(
     target: std.Build.ResolvedTarget,
     optimize: std.builtin.OptimizeMode,
     comptime levels: anytype,
+    force_runtime: bool,
 ) void {
     _ = arch.addResolved(b, dep, .{
         .name = "fast",
@@ -42,6 +42,7 @@ fn add(
         .source = b.path("src/kernel.zig"),
         .api = b.path("src/api.zig"),
         .names = &.{ "sum", "tag" },
+        .dispatch = if (force_runtime) arch.Dispatch.runtime else .auto,
         .levels = levels,
         .prefix = "proto",
     });
@@ -56,6 +57,7 @@ fn add(
         .source = b.path("src/kernel2.zig"),
         .api = b.path("src/api2.zig"),
         .names = &.{ "sum", "tag" },
+        .dispatch = if (force_runtime) arch.Dispatch.runtime else .auto,
         .levels = levels,
     });
     // No constructor: the caller exercises the fallback before init().
@@ -66,6 +68,7 @@ fn add(
         .source = b.path("src/kernel3.zig"),
         .api = b.path("src/api3.zig"),
         .names = &.{ "sum", "tag" },
+        .dispatch = if (force_runtime) arch.Dispatch.runtime else .auto,
         .levels = levels,
         .auto_init = false,
     });
@@ -75,6 +78,8 @@ pub fn build(b: *std.Build) void {
     const target = b.standardTargetOptions(.{});
     const optimize = b.standardOptimizeOption(.{});
     const dep = b.dependency("arch", .{});
+    const force_runtime = b.option(bool, "force_runtime", "test: force runtime dispatch") orelse
+        false;
 
     if (target.result.cpu.arch == .aarch64) {
         const wide: arch.aarch64.Level = .{
@@ -91,8 +96,8 @@ pub fn build(b: *std.Build) void {
             arch.aarch64.crypto,
             arch.aarch64.baseline,
         };
-        add(b, dep, target, optimize, &arm_levels);
+        add(b, dep, target, optimize, &arm_levels, force_runtime);
     } else {
-        add(b, dep, target, optimize, &x86_levels);
+        add(b, dep, target, optimize, &x86_levels, force_runtime);
     }
 }

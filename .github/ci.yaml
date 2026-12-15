@@ -12,5 +12,8 @@ jobs:
   - recipe: check-target aarch64-linux
   - recipe: check-target aarch64-macos
   - recipe: check-target x86_64-macos
+  - recipe: test-macos
+    runners: [macos-26]
+    blocking: false
   - recipe: check-target x86_64-windows-gnu
     blocking: false

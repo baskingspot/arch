@@ -18,9 +18,6 @@ pub fn LevelFor(comptime Feature: type) type {
         add: []const Feature,
         /// Features a host must have for this level's object to run.
         need: []const Feature,
-        /// Minimum SVE vector length in bytes required by this level, or 0
-        /// when the level does not depend on vector length.
-        min_sve_bytes: u16,
 
         pub fn eql(self: Self, other: Self) bool {
             return std.mem.eql(u8, self.id, other.id);
@@ -69,28 +66,24 @@ pub const x86_64 = struct {
         .model = &x86.cpu.x86_64_v4,
         .add = &.{},
         .need = v4_features,
-        .min_sve_bytes = 0,
     };
     pub const v3: X86Level = .{
         .id = "v3",
         .model = &x86.cpu.x86_64_v3,
         .add = &.{},
         .need = v3_features,
-        .min_sve_bytes = 0,
     };
     pub const v2: X86Level = .{
         .id = "v2",
         .model = &x86.cpu.x86_64_v2,
         .add = &.{},
         .need = v2_features,
-        .min_sve_bytes = 0,
     };
     pub const baseline: X86Level = .{
         .id = "baseline",
         .model = &x86.cpu.x86_64,
         .add = &.{},
         .need = &.{},
-        .min_sve_bytes = 0,
     };
 
     pub const levels = [_]X86Level{ v4, v3, v2, baseline };

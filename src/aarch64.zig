@@ -6,7 +6,6 @@ const std = @import("std");
 const testing = std.testing;
 const builtin = @import("builtin");
 
-const level = @import("level.zig");
 const once = @import("once.zig");
 
 pub const Feature = enum {
@@ -136,7 +135,21 @@ pub const Feature = enum {
     sve_lut6,
 };
 
-pub const Level = level.LevelFor(Feature);
+/// An aarch64 level adds the SVE vector length requirement that x86 levels
+/// do not have.
+pub const Level = struct {
+    id: []const u8,
+    model: *const std.Target.Cpu.Model,
+    add: []const Feature,
+    need: []const Feature,
+    /// Minimum SVE vector length in bytes required, or 0 when no vector
+    /// length requirement applies.
+    min_sve_bytes: u16,
+
+    pub fn eql(self: Level, other: Level) bool {
+        return std.mem.eql(u8, self.id, other.id);
+    }
+};
 
 pub const Info = struct {
     features: std.EnumSet(Feature),
@@ -519,12 +532,41 @@ fn armHwcap3() usize {
 fn armGetauxval(kind: usize) usize {
     if (comptime builtin.os.tag != .linux) return 0;
     if (builtin.link_libc) return std.c.getauxval(kind);
-    const auxv = std.os.linux.elf_aux_maybe orelse return 0;
-    var i: usize = 0;
-    while (auxv[i].a_type != std.elf.AT.NULL) : (i += 1) {
-        if (auxv[i].a_type == kind) return auxv[i].a_un.a_val;
+    if (std.os.linux.elf_aux_maybe) |auxv| {
+        var i: usize = 0;
+        while (auxv[i].a_type != std.elf.AT.NULL) : (i += 1) {
+            if (auxv[i].a_type == kind) return auxv[i].a_un.a_val;
+        }
     }
-    return 0;
+    // A static library can be compiled without the startup code that fills
+    // elf_aux_maybe. Read the same entries from /proc/self/auxv.
+    return auxvFromProc(kind) orelse 0;
+}
+
+fn auxvFromProc(kind: usize) ?usize {
+    const fd = std.os.linux.open("/proc/self/auxv", .{ .CLOEXEC = true }, 0);
+    if (std.os.linux.errno(fd) != .SUCCESS) return null;
+    defer _ = std.os.linux.close(@intCast(fd));
+    const Entry = std.elf.Auxv;
+    var buf: [512]u8 = undefined;
+    var fill: usize = 0;
+    while (true) {
+        const got = std.os.linux.read(@intCast(fd), buf[fill..].ptr, buf.len - fill);
+        if (std.os.linux.errno(got) != .SUCCESS) return null;
+        if (got == 0) return null;
+        fill += got;
+        var i: usize = 0;
+        while (i + @sizeOf(Entry) <= fill) : (i += @sizeOf(Entry)) {
+            const entry = std.mem.bytesToValue(Entry, buf[i..][0..@sizeOf(Entry)]);
+            if (entry.a_type == std.elf.AT.NULL) return null;
+            if (entry.a_type == kind) return entry.a_un.a_val;
+        }
+        if (i != 0) {
+            @memmove(buf[0 .. fill - i], buf[i..fill]);
+            fill -= i;
+        }
+        if (fill == buf.len) return null;
+    }
 }
 
 fn darwinSysctlBool(name: [*:0]const u8) bool {

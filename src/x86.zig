@@ -387,7 +387,6 @@ test "a custom level selects on its own features" {
         .model = &x86.cpu.x86_64_v4,
         .add = &ext,
         .need = &[_]x86.Feature{ .avx512f, .avx512vbmi },
-        .min_sve_bytes = 0,
     }};
     const info = decode(raw);
     try testing.expectEqualStrings("v4-ext", info.select(&custom).?.id);
