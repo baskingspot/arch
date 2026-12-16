@@ -5,6 +5,8 @@ All notable changes to arch are recorded here. The format follows
 
 ## [Unreleased]
 
+## [0.1.0] - 2026-12-16
+
 ### Fixed
 
 - x86 detection avoids `memcpy` calls even in Debug builds. The feature

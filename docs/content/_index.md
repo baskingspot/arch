@@ -19,7 +19,7 @@ The [API reference](api/) documents every symbol.
 ## Install
 
 ```sh
-zig fetch --save git+https://github.com/baskingspot/arch
+zig fetch --save https://baskingspot.dev/arch/v0.1.0.tar.gz
 ```
 
 ## Write the kernel
