@@ -3,6 +3,7 @@
 jobs:
   - recipe: test
   - recipe: lint
+  - recipe: doc
   - recipe: bench
   - recipe: bench
     runners: [ubuntu-26.04-arm]

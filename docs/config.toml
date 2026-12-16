@@ -1,0 +1,22 @@
+# The arch site, at baskingspot.dev/arch/. Built with `just doc`, on
+# the baskingspot theme (baskingspot/nix, docs/README.md).
+base_url = "https://baskingspot.dev/arch"
+theme = "baskingspot"
+title = "arch"
+description = "Runtime CPU feature detection and per-level function dispatch for Zig."
+
+generate_feeds = false
+build_search_index = false
+
+[markdown]
+insert_anchor_links = "heading"
+
+[markdown.highlighting]
+# An unknown fence language is a build error, not an unhighlighted block.
+error_on_missing_language = true
+light_theme = "github-light"
+dark_theme = "github-dark"
+
+[extra]
+repo = "baskingspot/arch"
+api = true

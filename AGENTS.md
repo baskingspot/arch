@@ -4,8 +4,7 @@ Working notes for AI coding agents in baskingspot/arch.
 
 ## What this is
 
-Runtime CPU feature detection and per-level function dispatch for Zig. It is
-incubating: unstable, with no promises about its API.
+Runtime CPU feature detection and per-level function dispatch for Zig.
 
 The package has four parts:
 
@@ -88,11 +87,14 @@ qemu with CPU feature and SVE vector-length variants, runs the dispatch,
 static, codegen, and bad-manifest checks, and checks the bad manifest fails.
 
 The design and the open questions are in `docs/slop/dispatch.md`. The README
-must not link that file.
+and the guide must not link that file. The site is in `docs/content/` and
+`docs/config.toml`; `just api` writes `docs/data/api.json` from `src/root.zig`
+and `just doc` builds the site. The build helpers in `build.zig` are not in the
+generated API reference, so the guide documents them.
 
 ## Environment
 
-Zig 0.17, the current stable. The flake is the tool contract, from `baskingspot/nix`: direnv loads the dev shell from `.envrc`, which provides Zig, `ziglint`, and the base tools, and nothing comes from the system PATH. The shell is already in it, so run commands directly. For another directory's dev shell, use `direnv exec <dir> <command>`. The justfile is the command interface: `just test`, `just lint`, `just ci`. Run `just fmt` before you commit.
+Zig 0.17, the current stable. The flake is the tool contract, from `baskingspot/nix`: direnv loads the dev shell from `.envrc`, which provides Zig, `ziglint`, the docs tools, `qemu`, `llvm-objdump`, and the base tools, and nothing comes from the system PATH. The shell is already in it, so run commands directly. For another directory's dev shell, use `direnv exec <dir> <command>`. The justfile is the command interface: `just test`, `just lint`, `just doc`, `just ci`. Run `just fmt` before you commit.
 
 `build.zig.zon`'s `minimum_zig_version` names the release line, and the flake follows it with `zig.fromBuildZon`. A repo that must also build on the previous release imports that version too, gives it its own shell, and runs the suite there. Say which versions this repo supports here, in this paragraph, so there is one place to look.
 
@@ -103,7 +105,6 @@ Zig 0.17, the current stable. The flake is the tool contract, from `baskingspot/
 - Format with `ziglint fmt`. `just lint` runs `ziglint`, `baskingspot-lint`, and the formatters.
 - A dependency a user does not need is lazy. Call `b.lazyDependency`, and put every use that needs a value inside `if (dep) |d| { ... }`. The first configure pass returns null, and the build runner fetches the package after it. An unwrap outside that block panics, and it reads as a broken build script. A warm `zig-pkg` hides this, so check with `rm -rf zig-pkg .zig-cache && zig build test`.
 - This repo's GitHub settings come from `baskingspot/.github`, with `just settings`. Do not change them by hand.
-- To graduate the project, follow the `baskingspot-new-repo` skill: logos, a real README, and the audit passing.
 
 ## Changelog
 

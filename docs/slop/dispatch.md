@@ -1,6 +1,6 @@
 # Runtime dispatch design
 
-Status: incubating, 2026-12-14. The API will change.
+Status: 0.1.0, 2026-12-15.
 
 ## The constraint
 
@@ -140,10 +140,10 @@ select that level and fault. A codegen audit is the defense.
 
 ## Next
 
-- Windows COFF init and dispatch (currently the direct source fallback).
+- Windows COFF init and dispatch (the direct source fallback stays).
 - Lift utf's `call` and word ABI for Zig-signature functions.
-- Migrate fastmem's CPUID and utf's `detectX86` to `arch`.
-- Graduate the repo: docs site, logos, audit, first release.
+- Move more compile-time kernels onto `arch` once the runtime-dispatch
+  tradeoff is settled.
 
 ## Dispatch overhead measurement
 
