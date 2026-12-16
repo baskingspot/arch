@@ -4,3 +4,4 @@
 zig-out/
 zig-pkg/
 __pycache__/
+docs/themes/
