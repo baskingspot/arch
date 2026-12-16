@@ -116,7 +116,7 @@ There is no tag yet. The package builds with Zig 0.17.1.
 
 ## Work on it
 
-`nix develop` provides the toolchain. `just ci` runs the unit tests, the
+Direnv loads the dev shell. `just ci` runs the unit tests, the
 consumer fixture under the qemu CPU models, the compile-fail manifest check,
 and the linters. `just bench` measures the call overhead on the host.
 
