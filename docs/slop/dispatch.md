@@ -166,10 +166,11 @@ select that level and fault. A codegen audit is the defense.
   linksection variable.
 - Two builds of the package in one link need distinct symbol prefixes.
 
+utf now uses `arch.word` for its word ABI, slots, and entries and keeps its
+tier tables and per-tier pools.
+
 ## Next
 
-- Switch utf to `arch.word` and delete its copy of the call, slot, and word
-  ABI. The tier tables and per-tier pools stay in utf.
 - Move more compile-time kernels onto `arch` once the runtime-dispatch
   tradeoff is settled.
 
