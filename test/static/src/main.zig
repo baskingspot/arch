@@ -1,5 +1,6 @@
 const std = @import("std");
 const print = std.debug.print;
+const builtin = @import("builtin");
 
 extern fn libSum(bytes: [*]const u8, len: usize) callconv(.c) u64;
 extern fn libTag() callconv(.c) u32;
@@ -28,7 +29,9 @@ pub fn main() !void {
         "pre_tag={d} pre_selected={} pre_sum={d} post_tag={d} selected={} sum={d}\n",
         .{ pre_tag, pre_selected, pre_sum, tag, selected, sum },
     );
-    if (pre_tag != 1 or pre_selected or pre_sum != expected) return error.WrongFallback;
+    if (comptime builtin.target.ofmt == .elf) {
+        if (pre_tag != 1 or pre_selected or pre_sum != expected) return error.WrongFallback;
+    }
     if (!selected or sum != expected) return error.WrongInstall;
     if (tag == 1) return error.WrongLevel;
 }

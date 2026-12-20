@@ -7,6 +7,13 @@ All notable changes to arch are recorded here. The format follows
 
 ### Added
 
+- Windows COFF targets dispatch at runtime. The generated module installs its
+  table from a TLS callback in `.CRT$XLB` before the entry point, and
+  `addResolved` no longer re-exports the source directly on `x86_64-windows`.
+  A build with no TLS directory, such as `-fsingle-threaded`, stays at the
+  fallback level. `just test-windows` runs the fixture under wine, and
+  `check-target x86_64-windows-gnu` checks the PE callback list.
+
 - `addResolved` accepts Zig-signature manifest entries: a function type such
   as `pub const summarize = fn ([]const u8) types.Summary;` declares a kernel
   with a normal Zig signature. The generated module exposes a wrapper with

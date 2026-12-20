@@ -108,6 +108,20 @@ check-target TARGET:
     cd test/app && zig build -Dtarget={{ TARGET }} -Dcpu=baseline -Doptimize=ReleaseFast
     cd test/static && zig build -Dtarget={{ TARGET }} -Dcpu=baseline -Doptimize=ReleaseFast
     cd test/runtime && zig build -Dtarget={{ TARGET }} -Dcpu=baseline -Doptimize=ReleaseFast
+    @sh -c 'case "{{ TARGET }}" in *windows*) python3 test/windows/check_tls.py test/app/zig-out/bin/arch-consumer.exe 2; python3 test/windows/check_tls.py test/static/zig-out/bin/static-app.exe 1;; esac'
+
+[doc("Build the Windows fixture and run it under wine")]
+[group("test")]
+test-windows:
+    cd test/app && zig build -Dtarget=x86_64-windows-gnu -Dcpu=baseline -Doptimize=ReleaseFast
+    cd test/app && rm -rf zig-out/wine && WINEPREFIX=$PWD/zig-out/wine WINEDEBUG=-all wine ./zig-out/bin/arch-consumer.exe > zig-out/arch-win.out 2>&1
+    cd test/app && grep -q '^selected=.*dispatched=true$' zig-out/arch-win.out
+    cd test/app && grep -q '^word_before_tier=1 word_before_total=5050 word_before_null=true word_after_tier=[0-9]* word_after_total=5050 word_tier=[0-9]* word_dispatched=true$' zig-out/arch-win.out
+    cd test/app && ! grep -q '^error: ' zig-out/arch-win.out
+    cd test/static && zig build -Dtarget=x86_64-windows-gnu -Dcpu=baseline -Doptimize=ReleaseFast
+    cd test/static && rm -rf zig-out/wine && WINEPREFIX=$PWD/zig-out/wine WINEDEBUG=-all wine ./zig-out/bin/static-app.exe > zig-out/arch-win-static.out 2>&1
+    cd test/static && grep -q 'selected=true sum=5050$' zig-out/arch-win-static.out
+    cd test/static && ! grep -q '^error: ' zig-out/arch-win-static.out
 
 [doc("Measure direct, plain-pointer, and generated-pointer call overhead on this host")]
 [group("bench")]

@@ -35,11 +35,15 @@
             ];
 
             # qemu runs the x86_64 consumer fixture on an aarch64 host.
-            # llvm-objdump reads x86_64 and aarch64 objects alike.
-            packages = with pkgs; [
-              qemu
-              llvmPackages.bintools-unwrapped
-            ];
+            # llvm-objdump reads x86_64 and aarch64 objects alike. wine runs
+            # the Windows fixture where an x86_64 Linux host can use it.
+            packages =
+              with pkgs;
+              [
+                qemu
+                llvmPackages.bintools-unwrapped
+              ]
+              ++ (if pkgs.stdenv.hostPlatform.system == "x86_64-linux" then [ pkgs.wine64 ] else [ ]);
           };
         };
     };

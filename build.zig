@@ -462,7 +462,30 @@ fn generateArch(
     }
     w.writeAll("}\n\n") catch @panic("OOM");
     if (auto_init) {
-        if (std.mem.eql(u8, section, ".init_array")) {
+        if (std.mem.eql(u8, section, ".CRT$XLB")) {
+            w.print(
+                "fn initTls_{s}(\n" ++
+                    "    hmodule: ?*anyopaque,\n" ++
+                    "    reason: u32,\n" ++
+                    "    reserved: ?*anyopaque,\n" ++
+                    ") callconv(.winapi) void {{\n" ++
+                    "    _ = hmodule;\n" ++
+                    "    _ = reserved;\n" ++
+                    "    if (reason == 1) init();\n" ++
+                    "}}\n",
+                .{prefix},
+            ) catch @panic("OOM");
+            w.print(
+                "const init_entry_{s}: ?*const fn (?*anyopaque, u32, ?*anyopaque) " ++
+                    "callconv(.winapi) void linksection(\"{f}\") = &initTls_{s};\n",
+                .{ prefix, std.zig.fmtString(section), prefix },
+            ) catch @panic("OOM");
+            w.print(
+                "comptime {{\n    @export(&init_entry_{s}, .{{ .name = \"{f}\", " ++
+                    ".visibility = .hidden }});\n}}\n",
+                .{ prefix, std.zig.fmtString(b.fmt("{s}_init_entry", .{prefix})) },
+            ) catch @panic("OOM");
+        } else if (std.mem.eql(u8, section, ".init_array")) {
             w.print(
                 "comptime {{\n    @export(&init, .{{ .name = \"{f}\", " ++
                     ".visibility = .hidden }});\n}}\n",
@@ -711,12 +734,15 @@ pub fn addResolved(
         .runtime => true,
         .native => false,
     };
+    const ofmt = options.target.result.ofmt;
+    const coff_init = ofmt == .coff and options.target.result.os.tag == .windows;
     const dispatch = wants_dispatch and levels.len != 0 and target_arch == level_arch and
-        (options.target.result.ofmt == .elf or options.target.result.ofmt == .macho);
+        (ofmt == .elf or ofmt == .macho or coff_init);
     const active_levels = if (dispatch) dispatchLevels(LevelT, levels, options.target) else levels;
-    const section = switch (options.target.result.ofmt) {
+    const section = switch (ofmt) {
         .elf => ".init_array",
         .macho => "__DATA,__mod_init_func",
+        .coff => if (coff_init) ".CRT$XLB" else "",
         else => "",
     };
 

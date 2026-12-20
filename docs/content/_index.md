@@ -177,7 +177,7 @@ List levels best first. `Info.select(&levels)` returns the first level whose `ne
 
 `addVariants` is the lower-level helper. It compiles one object per level and returns the object list. It does not generate the function-pointer module.
 
-The generated module exposes `dispatched`, `selected_level`, and `init()`. On the runtime path, `dispatched` is true, `selected_level` holds the chosen level after initialization, and each function starts at the fallback level. A call before installation returns the right result from the fallback. On ELF the init entry lives in `.init_array`; on Mach-O it lives in `__DATA,__mod_init_func`. A generated module in a static library exports a hidden anchor so the archive pulls the init entry in. On Linux without libc, aarch64 detection falls back to `/proc/self/auxv` when the static library's compilation did not include the startup code that fills `std.os.linux.elf_aux_maybe`.
+The generated module exposes `dispatched`, `selected_level`, and `init()`. On the runtime path, `dispatched` is true, `selected_level` holds the chosen level after initialization, and each function starts at the fallback level. A call before installation returns the right result from the fallback. On ELF the init entry lives in `.init_array`; on Mach-O it lives in `__DATA,__mod_init_func`. On Windows the generated module installs from a TLS callback in `.CRT$XLB`, which the loader calls before the entry point with reason 1. A generated module in a static library exports a hidden anchor so the archive pulls the init entry in. On Linux without libc, aarch64 detection falls back to `/proc/self/auxv` when the static library's compilation did not include the startup code that fills `std.os.linux.elf_aux_maybe`.
 
 Two builds of a package in one link need distinct prefixes. The derived prefix includes the package identity, and an explicit `prefix` keeps the symbols distinct when two generated modules share a library.
 
@@ -199,5 +199,5 @@ On the runtime path, arch drops levels whose requirements the target CPU already
 - Calls through a generated module go through a pointer and cannot inline into the caller. Small kernels should keep their small-size paths inline and dispatch only the large path.
 - Every level compiles the source. A program that calls every function keeps every level's code.
 - The generated table is a `pub var`. A caller can overwrite it; there is no read-only mutable global.
-- `.init_array` covers Linux ELF and `__DATA,__mod_init_func` covers Mach-O. On COFF the generated module re-exports the source directly and has no runtime dispatch. Freestanding targets have no init section and stay at the fallback level.
+- `.init_array` covers Linux ELF, `__DATA,__mod_init_func` covers Mach-O, and `.CRT$XLB` covers Windows COFF. A Windows build with no TLS directory, such as `-fsingle-threaded`, has no init hook and stays at the fallback level. Freestanding targets have no init section and stay at the fallback level.
 - `min_sve_bytes` gates selection, but Zig fixed vectors still lower to NEON. An SVE kernel must use instructions or intrinsics that use scalable vectors.

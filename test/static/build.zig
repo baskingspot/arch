@@ -50,9 +50,7 @@ pub fn build(b: *std.Build) void {
         }),
     });
     exe.root_module.linkLibrary(lib);
-    if (target.result.ofmt == .elf) {
-        exe.link_gc_sections = true;
-        exe.root_module.addAssemblyFile(b.path("src/preinit.S"));
-    }
+    if (target.result.ofmt == .elf or target.result.ofmt == .coff) exe.link_gc_sections = true;
+    if (target.result.ofmt == .elf) exe.root_module.addAssemblyFile(b.path("src/preinit.S"));
     b.installArtifact(exe);
 }

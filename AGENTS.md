@@ -74,12 +74,16 @@ pulls it in, and `--gc-sections` keeps `.init_array`. Mach-O uses the Zig
 `linksection("__DATA,__mod_init_func")` variable.
 
 `addResolved` embeds the caller's level list in the generated module,
-emits an init entry in `.init_array` on ELF or `__DATA,__mod_init_func` on
-Mach-O, and installs the selected pointers before `main`. It dispatches on
-x86-64 and aarch64 targets. The table starts at the last (fallback) level,
-so a call before installation is correct. On targets with no supported init
-section, or when the target architecture does not match the level list, the
-generated module re-exports the source functions directly.
+emits an init entry in `.init_array` on ELF, `__DATA,__mod_init_func` on
+Mach-O, or a TLS callback in `.CRT$XLB` on Windows COFF, and installs the
+selected pointers before `main`. It dispatches on x86-64 and aarch64 targets.
+The Windows loader calls TLS callbacks before the entry point with reason 1
+(`DLL_PROCESS_ATTACH`); the generated callback ignores other reasons. A bare
+`-fsingle-threaded` Windows build has no TLS directory and stays at the
+fallback. The table starts at the last (fallback) level, so a call before
+installation is correct. On targets with no supported init section, or when
+the target architecture does not match the level list, the generated module
+re-exports the source functions directly.
 
 `test/lib` and `test/app` are the consumer fixture: a library that exposes a
 generated `fast` module with a custom x86-64 v4-ext level and custom aarch64
@@ -96,13 +100,18 @@ constructor and the main checks that the host's best level was installed.
 emitted instructions against each level's `need` set. `just test-codegen`
 runs the audit, and `just test-codegen-negative` builds levels whose `need`
 omits an emitted feature and checks that the audit rejects them.
-`test/runtime` is the macOS aarch64 detection fixture. `just bench` builds
-`test/bench` and measures direct, plain-pointer, and generated-pointer call
-overhead on the host. `test/bad-api` is a compile-fail fixture for a
-mismatched manifest. `just test` runs the x86-64 fixture under qemu with
-Nehalem, Westmere, Haswell, and Skylake-Server, runs the aarch64 fixture under
-qemu with CPU feature and SVE vector-length variants, runs the dispatch,
-static, codegen, and bad-manifest checks, and checks the bad manifest fails.
+`test/windows/check_tls.py` checks a Windows PE has the expected TLS callback
+list in an executable section; `just check-target x86_64-windows-gnu` runs it
+after building the fixtures. `just test-windows` builds the Windows fixture
+and runs it under `wine`, checking the installed level, fallback before
+`init()`, and the static-library callback. `test/runtime` is the macOS aarch64
+detection fixture. `just bench` builds `test/bench` and measures direct,
+plain-pointer, and generated-pointer call overhead on the host. `test/bad-api`
+is a compile-fail fixture for a mismatched manifest. `just test` runs the
+x86-64 fixture under qemu with Nehalem, Westmere, Haswell, and Skylake-Server,
+runs the aarch64 fixture under qemu with CPU feature and SVE vector-length
+variants, runs the dispatch, static, codegen, and bad-manifest checks, and
+checks the bad manifest fails.
 
 The design and the open questions are in `docs/slop/dispatch.md`. The README
 and the guide must not link that file. The site is in `docs/content/` and
@@ -112,7 +121,7 @@ generated API reference, so the guide documents them.
 
 ## Environment
 
-Zig 0.17, the current stable. The flake is the tool contract, from `baskingspot/nix`: direnv loads the dev shell from `.envrc`, which provides Zig, `ziglint`, the docs tools, `qemu`, `llvm-objdump`, and the base tools, and nothing comes from the system PATH. The shell is already in it, so run commands directly. For another directory's dev shell, use `direnv exec <dir> <command>`. The justfile is the command interface: `just test`, `just lint`, `just doc`, `just ci`. Run `just fmt` before you commit.
+Zig 0.17, the current stable. The flake is the tool contract, from `baskingspot/nix`: direnv loads the dev shell from `.envrc`, which provides Zig, `ziglint`, the docs tools, `qemu`, `llvm-objdump`, `wine` on x86_64 Linux, and the base tools, and nothing comes from the system PATH. The shell is already in it, so run commands directly. For another directory's dev shell, use `direnv exec <dir> <command>`. The justfile is the command interface: `just test`, `just lint`, `just doc`, `just ci`. Run `just fmt` before you commit.
 
 `build.zig.zon`'s `minimum_zig_version` names the release line, and the flake follows it with `zig.fromBuildZon`. A repo that must also build on the previous release imports that version too, gives it its own shell, and runs the suite there. Say which versions this repo supports here, in this paragraph, so there is one place to look.
 

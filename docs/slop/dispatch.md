@@ -1,6 +1,6 @@
 # Runtime dispatch design
 
-Status: 0.1.0, 2026-12-15; word ABI, 2026-12-20.
+Status: 0.1.0, 2026-12-15; word ABI and Windows COFF, 2026-12-20.
 
 ## The constraint
 
@@ -53,11 +53,12 @@ tests, and run a qemu matrix. This repo extracts the shared part.
 - `addResolved`: a generated module with one public function-pointer variable
   per C-ABI API entry, or one public wrapper with the manifest signature per
   word-ABI entry. It embeds the caller's level list and installs the selected
-  level from `.init_array` on ELF or `__DATA,__mod_init_func` on Mach-O
-  before `main` for x86-64 and aarch64. `auto_init = false` skips the
-  constructor and leaves the public `init()` to the caller; the table starts
-  at the fallback level. On other targets or COFF it re-exports the source
-  functions directly.
+  level from `.init_array` on ELF, `__DATA,__mod_init_func` on Mach-O, or a
+  TLS callback in `.CRT$XLB` on Windows COFF before `main` for x86-64 and
+  aarch64. `auto_init = false` skips the constructor and leaves the public
+  `init()` to the caller; the table starts at the fallback level. On other
+  targets, non-Windows COFF, or a Windows build with no TLS directory it
+  re-exports the source functions directly.
 - `word`: the word ABI lifted from utf: `Slot`, `EntryFn`, `Param`, `Return`,
   `Packed`, `pack`, `unpack`, `install`, `resolve`, and `exportEntry`. A
   slice crosses as two words, a scalar as one, another struct by pointer, up
@@ -95,6 +96,15 @@ Zig's `_start` walks `__init_array_start` through `__init_array_end` before
 `main` (`lib/zig/std/start.zig`), so Linux needs no libc and no explicit init
 call. `@export` has no `.section` option in 0.17.1; the exported variable with
 `linksection` is the working form.
+
+On Windows COFF, the loader calls TLS callbacks from the PE TLS directory
+before the entry point. Zig's bare Windows startup does not walk `.init_array`
+or `.CRT$XCU`. The generated module emits a callback in `.CRT$XLB`; the
+linker merges it between std's `.CRT$XLA` and `.CRT$XLZ` sentinels, and the
+callback calls `init()` only for reason 1 (`DLL_PROCESS_ATTACH`). A build with
+no TLS directory, such as `-fsingle-threaded`, stays at the fallback. `just
+test-windows` runs the fixture under wine, and `test/windows/check_tls.py`
+checks the callback list in the PE without running it.
 
 The manifest is the cost:
 
@@ -141,7 +151,8 @@ select that level and fault. A codegen audit is the defense.
 - The generated table is `pub var`, so a caller can overwrite it. There is no
   read-only runtime-mutable global.
 - `.init_array` covers Linux ELF. Mach-O uses `__DATA,__mod_init_func`.
-  COFF uses no constructor and falls back to the direct source module.
+  Windows COFF uses a TLS callback in `.CRT$XLB`; a build with no TLS
+  directory falls back to the direct source module.
   Freestanding has no init array and stays at the fallback level.
 - SVE dispatch is vector-length aware, but Zig fixed vectors still lower to
   NEON; an SVE kernel must use instructions or intrinsics that use scalable
@@ -156,7 +167,6 @@ select that level and fault. A codegen audit is the defense.
 
 ## Next
 
-- Windows COFF init and dispatch (the direct source fallback stays).
 - Switch utf to `arch.word` and delete its copy of the call, slot, and word
   ABI. The tier tables and per-tier pools stay in utf.
 - Move more compile-time kernels onto `arch` once the runtime-dispatch

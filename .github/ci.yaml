@@ -18,3 +18,4 @@ jobs:
     blocking: false
   - recipe: check-target x86_64-windows-gnu
     blocking: false
+  - recipe: test-windows
