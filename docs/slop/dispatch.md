@@ -60,7 +60,8 @@ tests, and run a qemu matrix. This repo extracts the shared part.
   targets, non-Windows COFF, or a Windows build with no TLS directory it
   re-exports the source functions directly.
 - `word`: the word ABI lifted from utf: `Slot`, `EntryFn`, `Param`, `Return`,
-  `Packed`, `pack`, `unpack`, `install`, `resolve`, and `exportEntry`. A
+  `Packed`, `PackedAs`, `pack`, `packAs`, `unpack`, `unpackAs`, `localEntry`,
+  `install`, `resolve`, and `exportEntry`. A
   slice crosses as two words, a scalar as one, another struct by pointer, up
   to six words. Results are `void`, a word, a struct of up to two words, or
   the tight three-field struct utf uses for `ConvertResult`. A manifest

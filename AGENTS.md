@@ -27,8 +27,8 @@ The package has four parts:
   psABI levels are constants in `x86_64.levels`; a library can add its own
   levels, such as v4 plus AVX-512 extensions or a tuned CPU model.
 - `src/word.zig` is the word ABI for Zig-signature kernels: `Slot`, `EntryFn`,
-  `Param`, `Return`, `Packed`, `pack`, `unpack`, `install`, `resolve`, and
-  `exportEntry`. Arguments cross as up to six machine words under the C
+  `Param`, `Return`, `Packed`, `PackedAs`, `pack`, `packAs`, `unpack`,
+  `unpackAs`, `localEntry`, `install`, `resolve`, and `exportEntry`. Arguments cross as up to six machine words under the C
   calling convention; results cross in registers. `root.zig` re-exports it
   as `arch.word`.
 - `src/root.zig` has `detect`, `install`, `resolve`, and `word`, and

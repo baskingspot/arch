@@ -125,6 +125,13 @@ pub fn exportEntry(
     });
 }
 
+/// Returns a local C-ABI entry for `f`, which packs and unpacks its result
+/// with the same word layout as an exported entry. A caller resolving its own
+/// slots uses this for the target's own tier, which has no exported object.
+pub fn localEntry(comptime f: anytype) *const EntryFn(@TypeOf(f)) {
+    return &Entry(f).entry;
+}
+
 fn Entry(comptime f: anytype) type {
     const F = @TypeOf(f);
     return struct {
@@ -151,10 +158,19 @@ const Words = @Int(.unsigned, 2 * @bitSizeOf(usize));
 /// enum of a byte and the other two are words; see `checkTight`.
 const tight = @bitSizeOf(usize) == 64;
 
-/// What an entry returns for a function returning `R`: `R` itself where the
-/// C calling convention has it, so the call can be a tail call, else words.
+/// What an entry returns for a function returning `R`, with the default
+/// `tight` rule: `R` itself where the C calling convention has it, so the
+/// call can be a tail call, else words.
 pub fn Packed(comptime R: type) type {
-    return RetAs(R, tight);
+    return PackedAs(R, tight);
+}
+
+/// What an entry returns for a function returning `R`, choosing whether a
+/// three-field struct crosses in the tight two-word form (`tight = true`) or
+/// in three words (`tight = false`, for a call that stays in one compilation
+/// unit).
+pub fn PackedAs(comptime R: type, comptime is_tight: bool) type {
+    return RetAs(R, is_tight);
 }
 
 fn RetAs(comptime R: type, comptime t: bool) type {
@@ -294,12 +310,22 @@ inline fn scalarFromWord(comptime T: type, w: usize) T {
 /// Packs `r` into what an entry returns, for a kernel's own out-of-line
 /// helpers that return `Packed(R)` to avoid a stack copy.
 pub inline fn pack(r: anytype) Packed(@TypeOf(r)) {
-    return toResult(r);
+    return packAs(tight, r);
+}
+
+/// Packs `r` with an explicit `tight` choice; see `PackedAs`.
+pub inline fn packAs(comptime is_tight: bool, r: anytype) PackedAs(@TypeOf(r), is_tight) {
+    return toResultAs(is_tight, r);
 }
 
 /// Unpacks a value an out-of-line helper returned in `Packed(R)` form.
 pub inline fn unpack(comptime R: type, w: Packed(R)) R {
-    return fromWordsAs(R, tight, w);
+    return unpackAs(R, tight, w);
+}
+
+/// Unpacks a value with an explicit `tight` choice; see `PackedAs`.
+pub inline fn unpackAs(comptime R: type, comptime is_tight: bool, w: PackedAs(R, is_tight)) R {
+    return fromWordsAs(R, is_tight, w);
 }
 
 inline fn toResult(r: anytype) Packed(@TypeOf(r)) {
@@ -421,4 +447,24 @@ test "arguments and results cross as words unchanged" {
         try testing.expectEqual(top, unpack(Three, pack(top)));
         try testing.expectEqual(2 * @bitSizeOf(usize), @bitSizeOf(Packed(Three)));
     }
+    try testing.expectEqual(bad, unpackAs(Three, false, packAs(false, bad)));
+    try testing.expectEqual(good, unpackAs(Three, false, packAs(false, good)));
+    try testing.expectEqual(3 * @bitSizeOf(usize), @bitSizeOf(PackedAs(Three, false)));
+}
+
+test "localEntry and Slot call a slice-taking kernel" {
+    const testing = std.testing;
+    const Two = struct { err: u8, count: usize };
+    const Kernels = struct {
+        fn sum(bytes: []const u8) Two {
+            var total: usize = 0;
+            for (bytes) |b| total += b;
+            return .{ .err = 0, .count = total };
+        }
+    };
+    // The entry packs and unpacks the slice and struct result; the slot
+    // calls it with the plain Zig signature.
+    var slot: Slot(@TypeOf(Kernels.sum)) = .{ .entry = localEntry(Kernels.sum) };
+    const got = slot.call(.{&.{ 1, 2, 3 }});
+    try testing.expectEqual(Two{ .err = 0, .count = 6 }, got);
 }

@@ -84,7 +84,7 @@ Arguments cross the object boundary as up to six machine words. Slices, pointers
 
 The `imports` option provides modules to the kernel source and the manifest. A shared type must come from one module, so define it in an imported file and use the same import in the kernel and the manifest.
 
-`arch.word` exposes `Slot`, `Packed`, `pack`, and `unpack` for a library that builds its own table or keeps an out-of-line helper.
+`arch.word` exposes `Slot`, `EntryFn`, `Packed`, `pack`, and `unpack` for a library that builds its own table or keeps an out-of-line helper. `localEntry` makes an in-unit entry for a tier with no exported object, and `PackedAs` selects the tight or three-word result form explicitly.
 
 ## Add the module
 

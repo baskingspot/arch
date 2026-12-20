@@ -19,9 +19,9 @@ All notable changes to arch are recorded here. The format follows
   with a normal Zig signature. The generated module exposes a wrapper with
   the same signature, and variant objects export a word-ABI entry. Slice
   arguments and struct results cross without a C shim. The C-ABI pointer
-  manifest path is unchanged. `arch.word` exposes `Slot`, `Packed`, `pack`,
-  `unpack`, `install`, and `resolve` for libraries that build their own
-  table. The `imports` option now reaches the manifest as well as the kernel,
+  manifest path is unchanged. `arch.word` exposes `Slot`, `Packed`, `PackedAs`,
+  `pack`, `packAs`, `unpack`, `unpackAs`, `localEntry`, `install`, and
+  `resolve` for libraries that build their own table or keep utf's lazy slot. The `imports` option now reaches the manifest as well as the kernel,
   so a shared struct type can appear in both.
 
 ## [0.1.0] - 2026-12-16

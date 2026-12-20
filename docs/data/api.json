@@ -178,15 +178,37 @@
       "line": 115
     },
     {
+      "name": "localEntry",
+      "fqn": "word.localEntry",
+      "kind": "function",
+      "depth": 1,
+      "parent": "word",
+      "signature": "pub fn localEntry(comptime f: anytype) *const EntryFn(@TypeOf(f))",
+      "docs": "Returns a local C-ABI entry for `f`, which packs and unpacks its result\nwith the same word layout as an exported entry. A caller resolving its own\nslots uses this for the target's own tier, which has no exported object.\n",
+      "file": "src/word.zig",
+      "line": 131
+    },
+    {
       "name": "Packed",
       "fqn": "word.Packed",
       "kind": "type_function",
       "depth": 1,
       "parent": "word",
       "signature": "pub fn Packed(comptime R: type) type",
-      "docs": "What an entry returns for a function returning `R`: `R` itself where the\nC calling convention has it, so the call can be a tail call, else words.\n",
+      "docs": "What an entry returns for a function returning `R`, with the default\n`tight` rule: `R` itself where the C calling convention has it, so the\ncall can be a tail call, else words.\n",
       "file": "src/word.zig",
-      "line": 156
+      "line": 164
+    },
+    {
+      "name": "PackedAs",
+      "fqn": "word.PackedAs",
+      "kind": "type_function",
+      "depth": 1,
+      "parent": "word",
+      "signature": "pub fn PackedAs(comptime R: type, comptime is_tight: bool) type",
+      "docs": "What an entry returns for a function returning `R`, choosing whether a\nthree-field struct crosses in the tight two-word form (`tight = true`) or\nin three words (`tight = false`, for a call that stays in one compilation\nunit).\n",
+      "file": "src/word.zig",
+      "line": 172
     },
     {
       "name": "pack",
@@ -197,7 +219,18 @@
       "signature": "pub inline fn pack(r: anytype) Packed(@TypeOf(r))",
       "docs": "Packs `r` into what an entry returns, for a kernel's own out-of-line\nhelpers that return `Packed(R)` to avoid a stack copy.\n",
       "file": "src/word.zig",
-      "line": 296
+      "line": 312
+    },
+    {
+      "name": "packAs",
+      "fqn": "word.packAs",
+      "kind": "function",
+      "depth": 1,
+      "parent": "word",
+      "signature": "pub inline fn packAs(comptime is_tight: bool, r: anytype) PackedAs(@TypeOf(r), is_tight)",
+      "docs": "Packs `r` with an explicit `tight` choice; see `PackedAs`.\n",
+      "file": "src/word.zig",
+      "line": 317
     },
     {
       "name": "unpack",
@@ -208,7 +241,18 @@
       "signature": "pub inline fn unpack(comptime R: type, w: Packed(R)) R",
       "docs": "Unpacks a value an out-of-line helper returned in `Packed(R)` form.\n",
       "file": "src/word.zig",
-      "line": 301
+      "line": 322
+    },
+    {
+      "name": "unpackAs",
+      "fqn": "word.unpackAs",
+      "kind": "function",
+      "depth": 1,
+      "parent": "word",
+      "signature": "pub inline fn unpackAs(comptime R: type, comptime is_tight: bool, w: PackedAs(R, is_tight)) R",
+      "docs": "Unpacks a value with an explicit `tight` choice; see `PackedAs`.\n",
+      "file": "src/word.zig",
+      "line": 327
     },
     {
       "name": "x86_64",
