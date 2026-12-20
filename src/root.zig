@@ -16,6 +16,8 @@ pub const symbol = level.symbol;
 pub const Level = level.x86_64.Level;
 /// The standard x86-64 psABI levels, best first.
 pub const x86_64_levels = level.x86_64_levels;
+/// The word ABI for Zig-signature kernels: slots, entries, and word packing.
+pub const word = @import("word.zig");
 
 /// x86-64 CPU facts, detection, and the standard psABI levels.
 pub const x86_64 = struct {
@@ -92,5 +94,6 @@ test {
     _ = @import("aarch64.zig");
     _ = @import("level.zig");
     _ = @import("once.zig");
+    _ = @import("word.zig");
     _ = @import("x86.zig");
 }

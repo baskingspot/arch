@@ -46,6 +46,171 @@
       "line": 18
     },
     {
+      "name": "word",
+      "fqn": "word",
+      "kind": "module",
+      "depth": 0,
+      "parent": null,
+      "signature": "pub const word = @import(\"word.zig\")",
+      "docs": "The word ABI for Zig-signature kernels: slots, entries, and word packing.\n",
+      "file": "src/root.zig",
+      "line": 20
+    },
+    {
+      "name": "max_words",
+      "fqn": "word.max_words",
+      "kind": "constant",
+      "depth": 1,
+      "parent": "word",
+      "signature": "pub const max_words = 6",
+      "docs": "The most words an entry takes.\n",
+      "file": "src/word.zig",
+      "line": 19
+    },
+    {
+      "name": "Func",
+      "fqn": "word.Func",
+      "kind": "type_function",
+      "depth": 1,
+      "parent": "word",
+      "signature": "pub fn Func(comptime T: type) type",
+      "docs": "The function type of a manifest entry: a function type or a pointer to\none.\n",
+      "file": "src/word.zig",
+      "line": 23
+    },
+    {
+      "name": "Return",
+      "fqn": "word.Return",
+      "kind": "type_function",
+      "depth": 1,
+      "parent": "word",
+      "signature": "pub fn Return(comptime T: type) type",
+      "docs": "The return type of the function in `T`.\n",
+      "file": "src/word.zig",
+      "line": 35
+    },
+    {
+      "name": "Param",
+      "fqn": "word.Param",
+      "kind": "type_function",
+      "depth": 1,
+      "parent": "word",
+      "signature": "pub fn Param(comptime T: type, comptime i: usize) type",
+      "docs": "Parameter `i` of the function in `T`.\n",
+      "file": "src/word.zig",
+      "line": 40
+    },
+    {
+      "name": "EntryFn",
+      "fqn": "word.EntryFn",
+      "kind": "type_function",
+      "depth": 1,
+      "parent": "word",
+      "signature": "pub fn EntryFn(comptime T: type) type",
+      "docs": "The entry a variant object exports for the function in `T`.\n",
+      "file": "src/word.zig",
+      "line": 45
+    },
+    {
+      "name": "Slot",
+      "fqn": "word.Slot",
+      "kind": "type_function",
+      "depth": 1,
+      "parent": "word",
+      "signature": "pub fn Slot(comptime T: type) type",
+      "docs": "The dispatch table entry for one word-ABI function. The generated module\ndeclares one slot per manifest name, typed by the manifest function.\n",
+      "file": "src/word.zig",
+      "line": 51
+    },
+    {
+      "name": "entry",
+      "fqn": "word.Slot.entry",
+      "kind": "field",
+      "depth": 2,
+      "parent": "word.Slot",
+      "signature": "entry: *const EntryFn(T)",
+      "docs": "",
+      "file": "src/word.zig",
+      "line": 56
+    },
+    {
+      "name": "call",
+      "fqn": "word.Slot.call",
+      "kind": "function",
+      "depth": 2,
+      "parent": "word.Slot",
+      "signature": "pub inline fn call(self: *const Self, args: std.meta.ArgsTuple(F)) R",
+      "docs": "Calls the installed entry with `args` packed into words and\nreturns its result unpacked.\n",
+      "file": "src/word.zig",
+      "line": 60
+    },
+    {
+      "name": "install",
+      "fqn": "word.install",
+      "kind": "function",
+      "depth": 1,
+      "parent": "word",
+      "signature": "pub fn install(\n    comptime T: type,\n    slot: *Slot(T),\n    comptime levels: anytype,\n    comptime prefix: []const u8,\n    comptime name: []const u8,\n    chosen: anytype,\n) void",
+      "docs": "Points `slot` at the entry `build.zig` exported for `name` in `chosen`'s\nobject. The generated module calls it once, from its init entry.\n",
+      "file": "src/word.zig",
+      "line": 75
+    },
+    {
+      "name": "resolve",
+      "fqn": "word.resolve",
+      "kind": "function",
+      "depth": 1,
+      "parent": "word",
+      "signature": "pub fn resolve(\n    comptime T: type,\n    comptime levels: anytype,\n    comptime prefix: []const u8,\n    comptime name: []const u8,\n    chosen: anytype,\n) *const EntryFn(T)",
+      "docs": "Returns the entry `build.zig` exported for `name` in `chosen`'s object.\n",
+      "file": "src/word.zig",
+      "line": 95
+    },
+    {
+      "name": "exportEntry",
+      "fqn": "word.exportEntry",
+      "kind": "function",
+      "depth": 1,
+      "parent": "word",
+      "signature": "pub fn exportEntry(\n    comptime f: anytype,\n    comptime prefix: []const u8,\n    comptime level: []const u8,\n    comptime name: []const u8,\n) void",
+      "docs": "Exports the word-ABI entry for `f` under the level-suffixed hidden symbol\n`build.zig` expects. Called from a variant object.\n",
+      "file": "src/word.zig",
+      "line": 115
+    },
+    {
+      "name": "Packed",
+      "fqn": "word.Packed",
+      "kind": "type_function",
+      "depth": 1,
+      "parent": "word",
+      "signature": "pub fn Packed(comptime R: type) type",
+      "docs": "What an entry returns for a function returning `R`: `R` itself where the\nC calling convention has it, so the call can be a tail call, else words.\n",
+      "file": "src/word.zig",
+      "line": 156
+    },
+    {
+      "name": "pack",
+      "fqn": "word.pack",
+      "kind": "function",
+      "depth": 1,
+      "parent": "word",
+      "signature": "pub inline fn pack(r: anytype) Packed(@TypeOf(r))",
+      "docs": "Packs `r` into what an entry returns, for a kernel's own out-of-line\nhelpers that return `Packed(R)` to avoid a stack copy.\n",
+      "file": "src/word.zig",
+      "line": 296
+    },
+    {
+      "name": "unpack",
+      "fqn": "word.unpack",
+      "kind": "function",
+      "depth": 1,
+      "parent": "word",
+      "signature": "pub inline fn unpack(comptime R: type, w: Packed(R)) R",
+      "docs": "Unpacks a value an out-of-line helper returned in `Packed(R)` form.\n",
+      "file": "src/word.zig",
+      "line": 301
+    },
+    {
       "name": "x86_64",
       "fqn": "x86_64",
       "kind": "struct",
@@ -54,7 +219,7 @@
       "signature": "pub const x86_64 = struct",
       "docs": "x86-64 CPU facts, detection, and the standard psABI levels.\n",
       "file": "src/root.zig",
-      "line": 21
+      "line": 23
     },
     {
       "name": "Level",
@@ -65,7 +230,7 @@
       "signature": "pub const Level = level.x86_64.Level",
       "docs": "",
       "file": "src/root.zig",
-      "line": 22
+      "line": 24
     },
     {
       "name": "v4",
@@ -76,7 +241,7 @@
       "signature": "pub const v4 = level.x86_64.v4",
       "docs": "",
       "file": "src/root.zig",
-      "line": 23
+      "line": 25
     },
     {
       "name": "v3",
@@ -87,7 +252,7 @@
       "signature": "pub const v3 = level.x86_64.v3",
       "docs": "",
       "file": "src/root.zig",
-      "line": 24
+      "line": 26
     },
     {
       "name": "v2",
@@ -98,7 +263,7 @@
       "signature": "pub const v2 = level.x86_64.v2",
       "docs": "",
       "file": "src/root.zig",
-      "line": 25
+      "line": 27
     },
     {
       "name": "baseline",
@@ -109,7 +274,7 @@
       "signature": "pub const baseline = level.x86_64.baseline",
       "docs": "",
       "file": "src/root.zig",
-      "line": 26
+      "line": 28
     },
     {
       "name": "levels",
@@ -120,7 +285,7 @@
       "signature": "pub const levels = level.x86_64.levels",
       "docs": "",
       "file": "src/root.zig",
-      "line": 27
+      "line": 29
     },
     {
       "name": "Info",
@@ -131,7 +296,7 @@
       "signature": "pub const Info = x86.Info",
       "docs": "CPUID and XCR0 facts for the running CPU.\n",
       "file": "src/root.zig",
-      "line": 28
+      "line": 30
     },
     {
       "name": "features",
@@ -230,7 +395,7 @@
       "signature": "pub fn detect() *const Info",
       "docs": "Reads CPUID once and builds the feature set. The first call initializes;\nlater calls return the published value through an acquire load.\n",
       "file": "src/root.zig",
-      "line": 29
+      "line": 31
     },
     {
       "name": "detectUncached",
@@ -241,7 +406,7 @@
       "signature": "pub fn detectUncached() Info",
       "docs": "",
       "file": "src/root.zig",
-      "line": 30
+      "line": 32
     },
     {
       "name": "aarch64",
@@ -252,7 +417,7 @@
       "signature": "pub const aarch64 = aarch64_mod",
       "docs": "aarch64 CPU feature detection.\n",
       "file": "src/root.zig",
-      "line": 33
+      "line": 35
     },
     {
       "name": "Feature",
@@ -1891,7 +2056,7 @@
       "signature": "pub const Aarch64Info = aarch64_mod.Info",
       "docs": "aarch64 feature names and facts.\n",
       "file": "src/root.zig",
-      "line": 35
+      "line": 37
     },
     {
       "name": "features",
@@ -1979,7 +2144,7 @@
       "signature": "pub const Aarch64Feature = aarch64_mod.Feature",
       "docs": "aarch64 feature names.\n",
       "file": "src/root.zig",
-      "line": 37
+      "line": 39
     },
     {
       "name": "fp",
@@ -3354,7 +3519,7 @@
       "signature": "pub fn detect() *const Info",
       "docs": "Reads CPUID and XCR0 once and returns the cached feature set. Safe to\ncall from any thread; one thread initializes while the others wait.\n",
       "file": "src/root.zig",
-      "line": 40
+      "line": 42
     },
     {
       "name": "detectUncached",
@@ -3365,7 +3530,7 @@
       "signature": "pub fn detectUncached() Info",
       "docs": "Reads CPUID and XCR0 and returns a fresh feature set, bypassing the cache.\n",
       "file": "src/root.zig",
-      "line": 42
+      "line": 44
     },
     {
       "name": "Info",
@@ -3376,7 +3541,7 @@
       "signature": "pub const Info = x86.Info",
       "docs": "The pending CPU facts and the operations a caller can ask of them.\nSee `x86.Info`.\n",
       "file": "src/root.zig",
-      "line": 45
+      "line": 47
     },
     {
       "name": "features",
@@ -3475,7 +3640,7 @@
       "signature": "pub const Vendor = x86.Vendor",
       "docs": "The CPU vendor detected from CPUID.\n",
       "file": "src/root.zig",
-      "line": 47
+      "line": 49
     },
     {
       "name": "intel",
@@ -3519,7 +3684,7 @@
       "signature": "pub fn install(\n    comptime F: type,\n    slot: *F,\n    comptime levels: anytype,\n    comptime prefix: []const u8,\n    comptime name: []const u8,\n    chosen: anytype,\n) void",
       "docs": "Stores the symbol `build.zig` exported for `name` in `chosen`'s object\ninto `slot`. The generated module calls it once, from an init array.\n`levels` must be the same list that compiled the objects.\n",
       "file": "src/root.zig",
-      "line": 52
+      "line": 54
     },
     {
       "name": "resolve",
@@ -3530,7 +3695,7 @@
       "signature": "pub fn resolve(\n    comptime F: type,\n    comptime levels: anytype,\n    comptime prefix: []const u8,\n    comptime name: []const u8,\n    chosen: anytype,\n) F",
       "docs": "Returns the symbol `build.zig` exported for `name` in `chosen`'s object.\n`chosen` must be an entry of `levels`.\n",
       "file": "src/root.zig",
-      "line": 73
+      "line": 75
     }
   ],
   "diagnostics": []

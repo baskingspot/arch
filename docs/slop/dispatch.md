@@ -1,6 +1,6 @@
 # Runtime dispatch design
 
-Status: 0.1.0, 2026-12-15.
+Status: 0.1.0, 2026-12-15; word ABI, 2026-12-20.
 
 ## The constraint
 
@@ -47,14 +47,24 @@ tests, and run a qemu matrix. This repo extracts the shared part.
   model rows without changing this package.
 - `addVariants`: one wrapper object per level, each exporting every
   `pub callconv(.c)` function under `<prefix>_<level>_<name>` with hidden
-  visibility. Function sections let the linker drop kernels no call reaches.
+  visibility, and every manifest word-ABI kernel as a C-ABI entry that takes
+  six machine words and returns a packed result. Function sections let the
+  linker drop kernels no call reaches.
 - `addResolved`: a generated module with one public function-pointer variable
-  per API entry, typed by a type-only manifest. It embeds the caller's level
-  list and installs the selected level from `.init_array` on ELF or
-  `__DATA,__mod_init_func` on Mach-O before `main` for x86-64 and aarch64.
-  `auto_init = false` skips the constructor and leaves the public `init()`
-  to the caller; the table starts at the fallback level. On other targets
-  or COFF it re-exports the source functions directly.
+  per C-ABI API entry, or one public wrapper with the manifest signature per
+  word-ABI entry. It embeds the caller's level list and installs the selected
+  level from `.init_array` on ELF or `__DATA,__mod_init_func` on Mach-O
+  before `main` for x86-64 and aarch64. `auto_init = false` skips the
+  constructor and leaves the public `init()` to the caller; the table starts
+  at the fallback level. On other targets or COFF it re-exports the source
+  functions directly.
+- `word`: the word ABI lifted from utf: `Slot`, `EntryFn`, `Param`, `Return`,
+  `Packed`, `pack`, `unpack`, `install`, `resolve`, and `exportEntry`. A
+  slice crosses as two words, a scalar as one, another struct by pointer, up
+  to six words. Results are `void`, a word, a struct of up to two words, or
+  the tight three-field struct utf uses for `ConvertResult`. A manifest
+  function type selects this path; `build.zig` reads the manifest at
+  configure time for each entry's calling convention and parameter count.
 - `resolve` and `install`: the primitive under `addResolved`, for a library
   that wants its own table shape.
 
@@ -90,12 +100,16 @@ The manifest is the cost:
 
 ```zig
 pub const sum = *const fn ([*]const u8, usize) callconv(.c) u64;
+pub const summarize = fn ([]const u8) types.Summary;
 ```
 
-The generated module uses `api.sum` for the variable's type; the kernel's
-`pub fn sum` must match. The variant wrapper compares `@TypeOf(source.sum)`
-with the manifest type at comptime (`internal.verify`), so a mismatch fails
-the build. `test/bad-api` holds a compile-fail fixture for the check.
+The first entry is a C-ABI function pointer and keeps the original
+function-pointer variable. The second is a Zig function type and generates a
+wrapper with the same signature; `arch.word` packs its arguments and result.
+The generated module uses `api.sum` or `api.summarize`; the kernel's `pub fn`
+must match. The variant wrapper compares `@TypeOf(source.name)` with the
+manifest type at comptime (`internal.verify`), so a mismatch fails the build.
+`test/bad-api` holds a compile-fail fixture for the check.
 
 ## Comptime specialization
 
@@ -118,8 +132,10 @@ select that level and fault. A codegen audit is the defense.
 
 - No inlining into the caller. utf measured the loss on small kernels; fastmem
   keeps sizes up to 128 bytes inline for that reason.
-- The boundary is C ABI. Vectors by value are not portable across feature
-  levels in 0.17; the word ABI packs arguments into at most six machine words.
+- The C-ABI path needs a `callconv(.c)` shim for slices and structs. The word
+  ABI removes the shim and packs arguments into at most six machine words;
+  results are limited to the shapes in `src/word.zig`, and a vector by value
+  still does not cross feature levels in 0.17.
 - Every level compiles the source. Function sections save unreached functions,
   but a program that calls everything keeps every level.
 - The generated table is `pub var`, so a caller can overwrite it. There is no
@@ -141,7 +157,8 @@ select that level and fault. A codegen audit is the defense.
 ## Next
 
 - Windows COFF init and dispatch (the direct source fallback stays).
-- Lift utf's `call` and word ABI for Zig-signature functions.
+- Switch utf to `arch.word` and delete its copy of the call, slot, and word
+  ABI. The tier tables and per-tier pools stay in utf.
 - Move more compile-time kernels onto `arch` once the runtime-dispatch
   tradeoff is settled.
 

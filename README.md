@@ -13,13 +13,12 @@ A baseline binary can run AVX2 and AVX-512 kernels when the host has them. Zig 0
 
 - [Detection](https://baskingspot.dev/arch/#detection): `arch.detect()` reads CPUID and XCR0 once; `arch.aarch64.detect()` reads Linux HWCAP or macOS sysctls, with the SVE vector length and MIDR fields.
 - [Levels](https://baskingspot.dev/arch/#levels): a `Level` names a CPU model, extra features to compile with, the features a host needs, and an optional minimum SVE length.
-- [Generated modules](https://baskingspot.dev/arch/#generated-modules): `addResolved` compiles one object per level, emits a typed module of function pointers, and installs the best level from `.init_array` or `__DATA,__mod_init_func`.
+- [Generated modules](https://baskingspot.dev/arch/#generated-modules): `addResolved` compiles one object per level, emits a typed module of C-ABI function pointers or Zig-signature wrappers, and installs the best level from `.init_array` or `__DATA,__mod_init_func`.
 - [Dispatch policy](https://baskingspot.dev/arch/#dispatch-policy): `.dispatch = .auto` compiles directly for a native or named CPU and keeps the runtime table for a baseline target; `.runtime` and `.native` force the choice.
-- [Limits](https://baskingspot.dev/arch/#limits): the generated boundary is C ABI, Windows COFF falls back to direct compilation, and SVE selection is vector-length gated.
+- [Limits](https://baskingspot.dev/arch/#limits): calls go through a pointer, Windows COFF falls back to direct compilation, and SVE selection is vector-length gated.
 
 Not implemented:
 
-- Zig-signature functions: the generated module exports C-ABI functions; a Zig wrapper can forward slices and structs.
 - Windows COFF init: the generated module re-exports the source directly on COFF.
 - SVE vector code generation: `min_sve_bytes` selects a level, but Zig fixed vectors still lower to NEON.
 

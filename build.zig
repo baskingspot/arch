@@ -107,6 +107,86 @@ fn validateNames(names: []const []const u8) void {
     }
 }
 
+const EntryKind = enum { c, word };
+
+const Entry = struct {
+    name: []const u8,
+    kind: EntryKind,
+    arity: usize = 0,
+};
+
+fn lazyPathString(b: *std.Build, path: std.Build.LazyPath) []const u8 {
+    return switch (path) {
+        .src_path => |sp| sp.owner.root.joinString(b.allocator, sp.sub_path) catch @panic("OOM"),
+        .cwd_relative => |p| p,
+        .dependency => |dep| dep.dependency.builder.root.joinString(b.allocator, dep.sub_path) catch
+            @panic("OOM"),
+        .relative => |r| switch (r.base) {
+            .cwd => r.sub_path,
+            .build_root => b.root.joinString(b.allocator, r.sub_path) catch @panic("OOM"),
+            else => std.debug.panic("arch: api manifest path base {t} is not supported", .{r.base}),
+        },
+        .generated => std.debug.panic("arch: api manifest must be a source file", .{}),
+    };
+}
+
+fn readFile(b: *std.Build, path: std.Build.LazyPath) [:0]const u8 {
+    b.dependOnFileContents(path);
+    const name = lazyPathString(b, path);
+    const io = b.graph.io;
+    var file = std.Io.Dir.cwd().openFile(io, name, .{}) catch |err|
+        std.debug.panic("arch: cannot open {s}: {t}", .{ name, err });
+    defer file.close(io);
+    var buf: [4096]u8 = undefined;
+    var fr = file.reader(io, &buf);
+    return fr.interface.allocRemainingAlignedSentinel(
+        b.allocator,
+        .limited(1 << 20),
+        .of(u8),
+        0,
+    ) catch |err| std.debug.panic("arch: cannot read {s}: {t}", .{ name, err });
+}
+
+fn parseEntries(b: *std.Build, api: std.Build.LazyPath, names: []const []const u8) []const Entry {
+    const source = readFile(b, api);
+    var tree = std.zig.Ast.parse(b.allocator, source, .{}) catch @panic("OOM");
+    defer tree.deinit(b.allocator);
+    if (tree.errors.len != 0) {
+        std.debug.panic("arch: api manifest has a syntax error", .{});
+    }
+    const entries = b.allocator.alloc(Entry, names.len) catch @panic("OOM");
+    for (names, 0..) |name, i| {
+        entries[i] = parseEntry(&tree, name);
+    }
+    return entries;
+}
+
+fn parseEntry(tree: *const std.zig.Ast, name: []const u8) Entry {
+    var init: ?std.zig.Ast.Node.Index = null;
+    for (tree.rootDecls()) |decl| {
+        const vd = tree.fullVarDecl(decl) orelse continue;
+        const tok = tree.nodeMainToken(decl) + 1;
+        if (std.mem.eql(u8, tree.tokenSlice(tok), name)) {
+            init = vd.ast.init_node.unwrap();
+            break;
+        }
+    }
+    const node_init = init orelse
+        std.debug.panic("arch: api manifest has no declaration {s}", .{name});
+    var node = node_init;
+    while (tree.fullPtrType(node)) |ptr| node = ptr.ast.child_type;
+    var buf: [1]std.zig.Ast.Node.Index = undefined;
+    const fp = tree.fullFnProto(&buf, node) orelse
+        std.debug.panic("arch: api.{s} must be a function type", .{name});
+    const callconv_c = if (fp.ast.callconv_expr.unwrap()) |cc| blk: {
+        break :blk std.mem.eql(u8, tree.tokenSlice(tree.nodeMainToken(cc)), "c");
+    } else false;
+    if (!callconv_c and fp.ast.params.len > 6) {
+        std.debug.panic("arch: api.{s} takes more than six parameters", .{name});
+    }
+    return .{ .name = name, .kind = if (callconv_c) .c else .word, .arity = fp.ast.params.len };
+}
+
 fn isStdModel(comptime is_x86: bool, model: *const std.Target.Cpu.Model) bool {
     if (comptime is_x86) {
         inline for (@typeInfo(std.Target.x86.cpu).@"struct".decl_names) |name| {
@@ -264,7 +344,7 @@ fn generateArch(
     b: *std.Build,
     comptime LevelT: type,
     levels: []const LevelT,
-    names: []const []const u8,
+    entries: []const Entry,
     prefix: []const u8,
     section: []const u8,
     auto_init: bool,
@@ -290,18 +370,66 @@ fn generateArch(
         "\npub var selected_level: ?arch.{s}.Level = null;\n",
         .{arch_name},
     ) catch @panic("OOM");
-    for (names) |name| {
-        const sym = b.fmt("{s}_{s}_{s}", .{ prefix, fallback, name });
+    var has_word = false;
+    for (entries) |entry| {
+        if (entry.kind == .word) {
+            has_word = true;
+            continue;
+        }
+        const sym = b.fmt("{s}_{s}_{s}", .{ prefix, fallback, entry.name });
         w.print(
             "pub var {f}: api.{f} = @extern(api.{f}, .{{ .name = \"{f}\", " ++
                 ".visibility = .hidden }});\n",
             .{
-                std.zig.fmtId(name),
-                std.zig.fmtId(name),
-                std.zig.fmtId(name),
+                std.zig.fmtId(entry.name),
+                std.zig.fmtId(entry.name),
+                std.zig.fmtId(entry.name),
                 std.zig.fmtString(sym),
             },
         ) catch @panic("OOM");
+    }
+    if (has_word) {
+        w.writeAll("\nconst slots = struct {\n") catch @panic("OOM");
+        for (entries) |entry| {
+            if (entry.kind != .word) continue;
+            const sym = b.fmt("{s}_{s}_{s}", .{ prefix, fallback, entry.name });
+            w.print(
+                "    var {f}: arch.word.Slot(api.{f}) = .{{\n" ++
+                    "        .entry = @extern(*const arch.word.EntryFn(api.{f}), .{{\n" ++
+                    "            .name = \"{f}\",\n" ++
+                    "            .visibility = .hidden,\n" ++
+                    "        }}),\n" ++
+                    "    }};\n",
+                .{
+                    std.zig.fmtId(entry.name),
+                    std.zig.fmtId(entry.name),
+                    std.zig.fmtId(entry.name),
+                    std.zig.fmtString(sym),
+                },
+            ) catch @panic("OOM");
+        }
+        w.writeAll("};\n") catch @panic("OOM");
+        for (entries) |entry| {
+            if (entry.kind != .word) continue;
+            w.print("\npub inline fn {f}(", .{std.zig.fmtId(entry.name)}) catch @panic("OOM");
+            for (0..entry.arity) |i| {
+                if (i != 0) w.writeAll(", ") catch @panic("OOM");
+                w.print("a{d}: arch.word.Param(api.{f}, {d})", .{
+                    i,
+                    std.zig.fmtId(entry.name),
+                    i,
+                }) catch @panic("OOM");
+            }
+            w.print(") arch.word.Return(api.{f}) {{\n    return slots.{f}.call(.{{ ", .{
+                std.zig.fmtId(entry.name),
+                std.zig.fmtId(entry.name),
+            }) catch @panic("OOM");
+            for (0..entry.arity) |i| {
+                if (i != 0) w.writeAll(", ") catch @panic("OOM");
+                w.print("a{d}", .{i}) catch @panic("OOM");
+            }
+            w.writeAll(" });\n}\n") catch @panic("OOM");
+        }
     }
     w.writeAll("\npub const dispatched: bool = true;\n") catch @panic("OOM");
     w.print(
@@ -310,16 +438,27 @@ fn generateArch(
             "    selected_level = chosen;\n",
         .{detect},
     ) catch @panic("OOM");
-    for (names) |name| {
-        w.print(
-            "    arch.install(api.{f}, &{f}, &levels, \"{f}\", \"{f}\", chosen);\n",
-            .{
-                std.zig.fmtId(name),
-                std.zig.fmtId(name),
-                std.zig.fmtString(prefix),
-                std.zig.fmtString(name),
-            },
-        ) catch @panic("OOM");
+    for (entries) |entry| {
+        switch (entry.kind) {
+            .c => w.print(
+                "    arch.install(api.{f}, &{f}, &levels, \"{f}\", \"{f}\", chosen);\n",
+                .{
+                    std.zig.fmtId(entry.name),
+                    std.zig.fmtId(entry.name),
+                    std.zig.fmtString(prefix),
+                    std.zig.fmtString(entry.name),
+                },
+            ) catch @panic("OOM"),
+            .word => w.print(
+                "    arch.word.install(api.{f}, &slots.{f}, &levels, \"{f}\", \"{f}\", chosen);\n",
+                .{
+                    std.zig.fmtId(entry.name),
+                    std.zig.fmtId(entry.name),
+                    std.zig.fmtString(prefix),
+                    std.zig.fmtString(entry.name),
+                },
+            ) catch @panic("OOM"),
+        }
     }
     w.writeAll("}\n\n") catch @panic("OOM");
     if (auto_init) {
@@ -452,13 +591,34 @@ pub fn addVariants(
         query.cpu_features_sub = .empty;
         const variant_target = b.resolveTargetQuery(query);
 
+        // A fresh arch module for this variant's target, so the word-ABI
+        // entry inlines the kernel with the level's CPU features. Replace a
+        // caller-supplied `arch` import so every module in this object's
+        // graph shares the one module instance.
+        const arch_mod = b.createModule(.{
+            .root_source_file = dep.path("src/root.zig"),
+            .target = variant_target,
+            .optimize = optimize,
+        });
+        const variant_imports = b.allocator.alloc(std.Build.Module.Import, imports.len + 1) catch
+            @panic("OOM");
+        var import_count: usize = 0;
+        for (imports) |import| {
+            if (std.mem.eql(u8, import.name, "arch")) continue;
+            variant_imports[import_count] = import;
+            import_count += 1;
+        }
+        variant_imports[import_count] = .{ .name = "arch", .module = arch_mod };
+        import_count += 1;
+        const vimports = variant_imports[0..import_count];
+
         const source_mod = b.createModule(.{
             .root_source_file = options.source,
             .target = variant_target,
             .optimize = optimize,
             .pic = pic,
         });
-        for (imports) |import| source_mod.addImport(import.name, import.module);
+        for (vimports) |import| source_mod.addImport(import.name, import.module);
 
         const variant_options = b.addOptions();
         variant_options.addOption([]const u8, "prefix", options.prefix);
@@ -470,8 +630,14 @@ pub fn addVariants(
             .root_source_file = api orelse empty_api.?,
             .target = variant_target,
             .optimize = optimize,
+            .imports = vimports,
         });
 
+        const arch_internal_mod = b.createModule(.{
+            .root_source_file = dep.path("src/internal.zig"),
+            .target = variant_target,
+            .optimize = optimize,
+        });
         const wrapper_mod = b.createModule(.{
             .root_source_file = dep.path("src/wrapper.zig"),
             .target = variant_target,
@@ -479,7 +645,8 @@ pub fn addVariants(
             .pic = pic,
             .imports = &.{
                 .{ .name = "source", .module = source_mod },
-                .{ .name = "arch_internal", .module = dep.module("arch_internal") },
+                .{ .name = "arch", .module = arch_mod },
+                .{ .name = "arch_internal", .module = arch_internal_mod },
                 .{ .name = "variant_options", .module = variant_options.createModule() },
                 .{ .name = "api", .module = api_mod },
             },
@@ -553,8 +720,9 @@ pub fn addResolved(
         else => "",
     };
 
+    const entries: []const Entry = if (dispatch) parseEntries(b, options.api, names) else &.{};
     const generated = if (dispatch)
-        generateArch(b, LevelT, active_levels, names, prefix, section, auto_init)
+        generateArch(b, LevelT, active_levels, entries, prefix, section, auto_init)
     else
         generateDirect(b, target_arch, options.name, names);
 
@@ -563,6 +731,7 @@ pub fn addResolved(
         .root_source_file = options.api,
         .target = options.target,
         .optimize = options.optimize,
+        .imports = imports,
     });
 
     if (dispatch) {

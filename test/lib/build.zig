@@ -72,12 +72,37 @@ fn add(
         .levels = levels,
         .auto_init = false,
     });
+    // Word ABI: a slice-taking, struct-returning kernel, and a manual init so
+    // the fixture can check the fallback before init and the selected tier
+    // after.
+    const types_mod = b.createModule(.{
+        .root_source_file = b.path("src/types.zig"),
+        .target = target,
+        .optimize = optimize,
+    });
+    const word_imports = [_]std.Build.Module.Import{
+        .{ .name = "types", .module = types_mod },
+        .{ .name = "arch", .module = dep.module("arch") },
+    };
+    _ = arch.addResolved(b, dep, .{
+        .name = "word",
+        .target = target,
+        .optimize = optimize,
+        .source = b.path("src/word_kernel.zig"),
+        .api = b.path("src/word_api.zig"),
+        .names = &.{ "summarize", "tier" },
+        .dispatch = if (force_runtime) arch.Dispatch.runtime else .auto,
+        .levels = levels,
+        .prefix = "word",
+        .imports = &word_imports,
+        .auto_init = false,
+    });
 }
 
 pub fn build(b: *std.Build) void {
     const target = b.standardTargetOptions(.{});
     const optimize = b.standardOptimizeOption(.{});
-    const dep = b.dependency("arch", .{});
+    const dep = b.dependency("arch", .{ .target = target, .optimize = optimize });
     const force_runtime = b.option(bool, "force_runtime", "test: force runtime dispatch") orelse
         false;
 

@@ -5,7 +5,7 @@ const arch = @import("arch");
 pub fn build(b: *std.Build) void {
     const target = b.standardTargetOptions(.{});
     const optimize = b.standardOptimizeOption(.{});
-    const dep = b.dependency("arch", .{});
+    const dep = b.dependency("arch", .{ .target = target, .optimize = optimize });
 
     const bad = arch.addResolved(b, dep, .{
         .name = "bad",

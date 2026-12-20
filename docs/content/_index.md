@@ -8,9 +8,9 @@ A baseline x86-64 or aarch64 binary can run the best kernel the host supports. Z
 
 - [Detection](#detection): read CPU features once through `arch.detect()` or `arch.aarch64.detect()`, with the SVE length and MIDR fields.
 - [Levels](#levels): describe a CPU model, extra features, host requirements, and optional SVE length with `Level`.
-- [Generated modules](#generated-modules): compile one object per level with `addResolved` or `addVariants`, and install the best pointer before `main`.
+- [Generated modules](#generated-modules): compile one object per level with `addResolved` or `addVariants`, and install the best pointer or word-ABI entry before `main`.
 - [Dispatch policy](#dispatch-policy): choose direct compilation for a named CPU or the runtime table for a baseline target.
-- [Limits](#limits): what the C-ABI boundary, COFF, and SVE selection do not cover.
+- [Limits](#limits): what the word ABI, COFF, and SVE selection do not cover.
 
 The [API reference](api/) documents every symbol.
 
@@ -24,7 +24,7 @@ zig fetch --save https://baskingspot.dev/arch/v0.1.0.tar.gz
 
 ## Write the kernel
 
-The exported boundary is a C-ABI function. Keep the work in a normal Zig function and let the C-ABI shim call it. The kernel file is compiled once per level, so `builtin.cpu` reflects the level's model and features.
+A manifest entry is a pointer to a C-ABI function or a Zig function type. In the C-ABI form, keep the work in a normal Zig function and let a `callconv(.c)` shim call it. The kernel file is compiled once per level, so `builtin.cpu` reflects the level's model and features.
 
 ```zig
 const builtin = @import("builtin");
@@ -59,6 +59,32 @@ The manifest is the type of each exported name:
 ```zig
 pub const sum = *const fn ([*]const u8, usize) callconv(.c) u64;
 ```
+
+## Zig-signature kernels
+
+A manifest entry that is a function type declares a word-ABI kernel. The kernel keeps a normal Zig signature, and the generated module exposes a wrapper with the same signature. No C shim is necessary.
+
+```zig
+const types = @import("types");
+
+pub fn summarize(bytes: []const u8) types.Summary {
+    var total: u64 = 0;
+    for (bytes) |b| total += b;
+    return .{ .tier = 1, .total = total };
+}
+```
+
+```zig
+const types = @import("types");
+
+pub const summarize = fn ([]const u8) types.Summary;
+```
+
+Arguments cross the object boundary as up to six machine words. Slices, pointers, integers, enums, bools, and packed structs travel as words. Other structs travel by pointer. Results are `void`, a word, a struct of up to two word fields, or a struct of an enum of a byte and two `usize` fields. A signature outside these shapes fails at compile time.
+
+The `imports` option provides modules to the kernel source and the manifest. A shared type must come from one module, so define it in an imported file and use the same import in the kernel and the manifest.
+
+`arch.word` exposes `Slot`, `Packed`, `pack`, and `unpack` for a library that builds its own table or keeps an out-of-line helper.
 
 ## Add the module
 
@@ -140,18 +166,18 @@ List levels best first. `Info.select(&levels)` returns the first level whose `ne
 - `name`: the module name a library exposes to its consumers.
 - `target` and `optimize`: the consumer build target and mode.
 - `source`: the kernel file, compiled once per level.
-- `api`: the manifest file with one function-pointer type per exported name.
+- `api`: the manifest file with one C-ABI function-pointer type or Zig function type per exported name.
 - `names`: the exported function names.
 - `levels`: the level list, best first.
 - `prefix`: optional symbol prefix; when omitted, arch derives one from the package identity.
-- `imports`: extra modules the kernel source imports.
+- `imports`: extra modules the kernel source and the manifest import.
 - `pic`: position-independent code setting.
 - `auto_init`: false skips the constructor and exposes `init()` for callers that need the conventional startup order.
 - `dispatch`: `.auto`, `.runtime`, or `.native`; see the next chapter.
 
 `addVariants` is the lower-level helper. It compiles one object per level and returns the object list. It does not generate the function-pointer module.
 
-The generated module exposes `dispatched`, `selected_level`, and `init()`. On the runtime path, `dispatched` is true, `selected_level` holds the chosen level after initialization, and each function starts as a pointer to the fallback level. A call before installation returns the right result from the fallback. On ELF the init entry lives in `.init_array`; on Mach-O it lives in `__DATA,__mod_init_func`. A generated module in a static library exports a hidden anchor so the archive pulls the init entry in. On Linux without libc, aarch64 detection falls back to `/proc/self/auxv` when the static library's compilation did not include the startup code that fills `std.os.linux.elf_aux_maybe`.
+The generated module exposes `dispatched`, `selected_level`, and `init()`. On the runtime path, `dispatched` is true, `selected_level` holds the chosen level after initialization, and each function starts at the fallback level. A call before installation returns the right result from the fallback. On ELF the init entry lives in `.init_array`; on Mach-O it lives in `__DATA,__mod_init_func`. A generated module in a static library exports a hidden anchor so the archive pulls the init entry in. On Linux without libc, aarch64 detection falls back to `/proc/self/auxv` when the static library's compilation did not include the startup code that fills `std.os.linux.elf_aux_maybe`.
 
 Two builds of a package in one link need distinct prefixes. The derived prefix includes the package identity, and an explicit `prefix` keeps the symbols distinct when two generated modules share a library.
 
@@ -169,7 +195,7 @@ On the runtime path, arch drops levels whose requirements the target CPU already
 
 # Limits
 
-- The generated boundary is C ABI. A function taking or returning a Zig slice or a struct uses a C-ABI shim and a wrapper in the library. The word-style `call` layer for arbitrary Zig signatures is not part of the generated module.
+- Word-ABI kernels accept up to six machine words of arguments and limited result shapes. See [Zig-signature kernels](#zig-signature-kernels). A C-ABI manifest entry still requires a `callconv(.c)` shim.
 - Calls through a generated module go through a pointer and cannot inline into the caller. Small kernels should keep their small-size paths inline and dispatch only the large path.
 - Every level compiles the source. A program that calls every function keeps every level's code.
 - The generated table is a `pub var`. A caller can overwrite it; there is no read-only mutable global.

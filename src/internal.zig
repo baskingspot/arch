@@ -1,6 +1,5 @@
-//! The comptime half that runs inside a variant object. It exports a kernel
-//! module's C-ABI functions under level-suffixed hidden names and checks a
-//! type-only manifest against the kernel.
+//! The comptime half that checks a type-only manifest against a kernel, and
+//! exports C-ABI functions under level-suffixed hidden names.
 
 const std = @import("std");
 
@@ -20,27 +19,6 @@ pub fn exportAll(
     }
 }
 
-pub fn exportNamed(
-    comptime Module: type,
-    comptime prefix: []const u8,
-    comptime level: []const u8,
-    comptime names: []const []const u8,
-) void {
-    inline for (names) |name| {
-        if (!@hasDecl(Module, name)) {
-            @compileError("arch: the kernel has no pub fn " ++ name);
-        }
-        const f = @field(Module, name);
-        if (!isCFunc(@TypeOf(f))) {
-            @compileError("arch: " ++ name ++ " must be callconv(.c)");
-        }
-        @export(&f, .{
-            .name = prefix ++ "_" ++ level ++ "_" ++ name,
-            .visibility = .hidden,
-        });
-    }
-}
-
 pub fn verify(
     comptime Module: type,
     comptime Api: type,
@@ -54,18 +32,32 @@ pub fn verify(
             @compileError("arch: the manifest has no declaration " ++ name);
         }
         const f = @field(Module, name);
-        if (!isCFunc(@TypeOf(f))) {
-            @compileError("arch: " ++ name ++ " must be callconv(.c)");
-        }
         const manifest = @field(Api, name);
-        const ptr_info = switch (@typeInfo(manifest)) {
-            .pointer => |p| p,
-            else => @compileError("arch: api." ++ name ++ " must be a function pointer type"),
-        };
-        if (ptr_info.size != .one or ptr_info.child != @TypeOf(f)) {
-            @compileError("arch: api." ++ name ++ " does not match the kernel's function");
+        if (isCFunc(@TypeOf(f))) {
+            const ptr_info = switch (@typeInfo(manifest)) {
+                .pointer => |p| p,
+                else => @compileError("arch: api." ++ name ++ " must be a function pointer type"),
+            };
+            if (ptr_info.size != .one or ptr_info.child != @TypeOf(f)) {
+                @compileError("arch: api." ++ name ++ " does not match the kernel's function");
+            }
+        } else {
+            if (FuncType(manifest) != @TypeOf(f)) {
+                @compileError("arch: api." ++ name ++ " does not match the kernel's function");
+            }
         }
     }
+}
+
+fn FuncType(comptime T: type) type {
+    return switch (@typeInfo(T)) {
+        .@"fn" => T,
+        .pointer => |p| switch (@typeInfo(p.child)) {
+            .@"fn" => p.child,
+            else => @compileError("arch: api entry is not a function type"),
+        },
+        else => @compileError("arch: api entry is not a function type"),
+    };
 }
 
 fn isCFunc(comptime T: type) bool {

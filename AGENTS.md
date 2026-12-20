@@ -26,13 +26,18 @@ The package has four parts:
   `need`. `arch.aarch64.Level` adds `min_sve_bytes`. The standard x86-64
   psABI levels are constants in `x86_64.levels`; a library can add its own
   levels, such as v4 plus AVX-512 extensions or a tuned CPU model.
-- `src/root.zig` has `detect`, `install`, and `resolve`, and re-exports
-  `Info`, `Level`, `x86_64`, `aarch64`, and `symbol`. `Level` is generic over
-  a feature enum; `arch.x86_64.Level` and `arch.aarch64.Level` are the two
-  concrete types.
+- `src/word.zig` is the word ABI for Zig-signature kernels: `Slot`, `EntryFn`,
+  `Param`, `Return`, `Packed`, `pack`, `unpack`, `install`, `resolve`, and
+  `exportEntry`. Arguments cross as up to six machine words under the C
+  calling convention; results cross in registers. `root.zig` re-exports it
+  as `arch.word`.
+- `src/root.zig` has `detect`, `install`, `resolve`, and `word`, and
+  re-exports `Info`, `Level`, `x86_64`, `aarch64`, and `symbol`. `Level` is
+  generic over a feature enum; `arch.x86_64.Level` and
+  `arch.aarch64.Level` are the two concrete types.
 - `build.zig` has `addVariants` (one object per level; returns the objects)
-  and `addResolved` (the generated module of function pointers, installed
-  before `main`) for both x86-64 and aarch64. `addResolved` accepts
+  and `addResolved` (the generated module of function pointers or word-ABI
+  wrappers, installed before `main`) for both x86-64 and aarch64. `addResolved` accepts
   `auto_init = false` to skip the constructor and expose `init()` for callers
   that need the conventional startup order, and `.dispatch = .auto |
   .runtime | .native` (default `.auto`). `.auto` compiles directly for a
@@ -45,9 +50,21 @@ The package has four parts:
 
 `src/internal.zig` and `src/wrapper.zig` are the per-variant object wrapper.
 They export named `pub callconv(.c)` functions under level-suffixed hidden
-symbols. With a manifest, `verify` compares each manifest function pointer
-type against the kernel's actual function type at comptime, so a mismatch
-fails the build instead of linking a wrong ABI.
+symbols. A manifest entry is a pointer to a C function for the C-ABI path or
+a Zig function type for the word-ABI path (`root.zig`'s API manifest uses the
+same split). With a manifest, `verify` compares each manifest type against
+the kernel's actual function type at comptime, so a mismatch fails the build
+instead of linking a wrong ABI. `build.zig` reads the manifest at configure
+time to get the parameter count and calling convention of each word-ABI
+entry; it declares the manifest as a configure dependency.
+
+`addResolved` exposes each C-ABI entry as a public function-pointer variable,
+as before. For each word entry it generates a slot and a public wrapper with
+the manifest signature, so callers use the same call syntax in runtime and
+direct builds. Variant objects compile the word entry in a fresh `arch`
+module for the variant's target, so the inlined kernel uses the level's CPU
+features. Direct modules call `internal.verify` only; it does not import
+`word.zig`, which keeps the arch module graph to one copy of each file.
 
 On ELF, `addResolved` writes the init entry as a generated `.S` file in
 `.init_array`; Zig 0.17.1 Debug pads separate `linksection` globals to 16
@@ -66,9 +83,10 @@ generated module re-exports the source functions directly.
 
 `test/lib` and `test/app` are the consumer fixture: a library that exposes a
 generated `fast` module with a custom x86-64 v4-ext level and custom aarch64
-sve2-wide level, plus a second generated copy (`fast2`, derived prefix) and a
+sve2-wide level, plus a second generated copy (`fast2`, derived prefix), a
 manual-init copy (`fast3`, `auto_init = false`) that checks the fallback
-before `init()`. `just test-dispatch` builds named-CPU direct modules, forced
+before `init()`, and a word-ABI module (`word`) with a slice-taking,
+struct-returning kernel whose fallback and selected tier the app checks. `just test-dispatch` builds named-CPU direct modules, forced
 runtime modules, and a filtered higher-target module. `test/static` links the
 generated module from a static library into an executable with
 `--gc-sections`; an earlier init-array probe checks the fallback before the

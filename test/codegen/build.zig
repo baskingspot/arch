@@ -32,7 +32,7 @@ pub fn build(b: *std.Build) void {
     const target = b.standardTargetOptions(.{});
     const optimize = b.standardOptimizeOption(.{});
     const bad = b.option(bool, "bad", "build a mismatched level") orelse false;
-    const dep = b.dependency("arch", .{});
+    const dep = b.dependency("arch", .{ .target = target, .optimize = optimize });
 
     const is_arm = target.result.cpu.arch == .aarch64;
     const levels_x86 = [_]arch.x86_64.Level{
