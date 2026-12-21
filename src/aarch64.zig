@@ -729,7 +729,7 @@ test "SVE vector length gates selection" {
         .min_sve_bytes = 32,
     }};
     const info: Info = .{
-        .features = std.EnumSet(Feature).initOne(.sve),
+        .features = .initOne(.sve),
         .implementer = null,
         .part = null,
         .sve_bytes = 16,
