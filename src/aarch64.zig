@@ -576,16 +576,41 @@ fn darwinSysctlBool(name: [*:0]const u8) bool {
     return std.c.sysctlbyname(name, &value, &len, null, 0) == 0 and value != 0;
 }
 
-fn decodeMacos() Info {
+const MacosFacts = struct {
+    aes: bool = false,
+    pmull: bool = false,
+    sha3: bool = false,
+    sha512: bool = false,
+    dit: bool = false,
+    sb: bool = false,
+    sme: bool = false,
+};
+
+fn decodeMacosFacts(facts: MacosFacts) Info {
     var features: std.EnumSet(Feature) = .empty;
     features.insert(.neon);
-    if (darwinSysctlBool("hw.optional.arm.FEAT_AES")) features.insert(.aes);
-    if (darwinSysctlBool("hw.optional.arm.FEAT_PMULL")) features.insert(.pmull);
-    if (darwinSysctlBool("hw.optional.arm.FEAT_SHA3") or
-        darwinSysctlBool("hw.optional.armv8_2_sha3")) features.insert(.sha3);
-    if (darwinSysctlBool("hw.optional.arm.FEAT_SHA512") or
-        darwinSysctlBool("hw.optional.armv8_2_sha512")) features.insert(.sha512);
+    if (facts.aes) features.insert(.aes);
+    if (facts.pmull) features.insert(.pmull);
+    if (facts.sha3) features.insert(.sha3);
+    if (facts.sha512) features.insert(.sha512);
+    if (facts.dit) features.insert(.dit);
+    if (facts.sb) features.insert(.sb);
+    if (facts.sme) features.insert(.sme);
     return .{ .features = features, .implementer = null, .part = null, .sve_bytes = null };
+}
+
+fn decodeMacos() Info {
+    return decodeMacosFacts(.{
+        .aes = darwinSysctlBool("hw.optional.arm.FEAT_AES"),
+        .pmull = darwinSysctlBool("hw.optional.arm.FEAT_PMULL"),
+        .sha3 = darwinSysctlBool("hw.optional.arm.FEAT_SHA3") or
+            darwinSysctlBool("hw.optional.armv8_2_sha3"),
+        .sha512 = darwinSysctlBool("hw.optional.arm.FEAT_SHA512") or
+            darwinSysctlBool("hw.optional.armv8_2_sha512"),
+        .dit = darwinSysctlBool("hw.optional.arm.FEAT_DIT"),
+        .sb = darwinSysctlBool("hw.optional.arm.FEAT_SB"),
+        .sme = darwinSysctlBool("hw.optional.arm.FEAT_SME"),
+    });
 }
 
 /// Maps a runtime feature to the LLVM target feature used to compile a level.
@@ -711,6 +736,16 @@ test "decodeLinux maps HWCAP and HWCAP2 bits" {
     try testing.expect(!info.has(.sha512));
     try testing.expect(!info.has(.sve));
     try testing.expect(info.sve_bytes == null);
+}
+
+test "decodeMacosFacts maps DIT, SB, and SME" {
+    const info = decodeMacosFacts(.{ .aes = true, .dit = true, .sb = true, .sme = true });
+    try testing.expect(info.has(.neon));
+    try testing.expect(info.has(.aes));
+    try testing.expect(info.has(.dit));
+    try testing.expect(info.has(.sb));
+    try testing.expect(info.has(.sme));
+    try testing.expect(!info.has(.sha3));
 }
 
 test "decodeLinux maps HWCAP3" {

@@ -5,6 +5,13 @@ All notable changes to arch are recorded here. The format follows
 
 ## [Unreleased]
 
+### Fixed
+
+- x86 detection gates AVX10 and the SHA-512, SM3, and SM4 feature bits on the
+  OS vector state, so feature dependencies cannot restore AVX or AVX-512
+  features that XCR0 removed. macOS detection reads the DIT, SB, and SME
+  sysctls.
+
 ### Added
 
 - Windows COFF targets dispatch at runtime. The generated module installs its

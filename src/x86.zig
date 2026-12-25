@@ -234,9 +234,9 @@ fn decode(raw: Raw) Info {
 
     // Leaf 7, subleaf 1.
     if (raw.leaf7.eax >= 1) {
-        set(&info.features, .sha512, bit(raw.leaf7_1.eax, 0));
-        set(&info.features, .sm3, bit(raw.leaf7_1.eax, 1));
-        set(&info.features, .sm4, bit(raw.leaf7_1.eax, 2));
+        set(&info.features, .sha512, bit(raw.leaf7_1.eax, 0) and avx_save);
+        set(&info.features, .sm3, bit(raw.leaf7_1.eax, 1) and avx_save);
+        set(&info.features, .sm4, bit(raw.leaf7_1.eax, 2) and avx_save);
         set(&info.features, .raoint, bit(raw.leaf7_1.eax, 3));
         set(&info.features, .avxvnni, bit(raw.leaf7_1.eax, 4) and avx_save);
         set(&info.features, .avx512bf16, bit(raw.leaf7_1.eax, 5) and avx512_save);
@@ -267,8 +267,8 @@ fn decode(raw: Raw) Info {
     set(&info.features, .widekl, bit(raw.leaf19.ebx, 2));
     const avx10_ver = raw.leaf24.ebx & 0xff;
     const has_avx10 = bit(raw.leaf7_1.edx, 19);
-    set(&info.features, .avx10_1, has_avx10 and avx10_ver >= 1);
-    set(&info.features, .avx10_2, has_avx10 and avx10_ver >= 2);
+    set(&info.features, .avx10_1, has_avx10 and avx10_ver >= 1 and avx512_save);
+    set(&info.features, .avx10_2, has_avx10 and avx10_ver >= 2 and avx512_save);
     populateDependencies(&info.features);
     return info;
 }
@@ -435,6 +435,7 @@ test "decode covers xsave subleaves, ptwrite, widekl, and AVX10" {
     raw.leaf14.ebx = 1 << 4;
     raw.leaf19.ebx = 1 << 2;
     raw.leaf24.ebx = 2;
+    raw.xcr0 = 0xE7;
     const info = decode(raw);
     try testing.expect(info.has(.xsaveopt));
     try testing.expect(info.has(.xsavec));
@@ -450,6 +451,28 @@ test "derived features follow their dependencies" {
     try testing.expect(info.has(.sse4_2));
     try testing.expect(info.has(.crc32));
     try testing.expect(info.has(.avx2));
+}
+
+test "AVX10 and SHA512 do not restore features the OS state removed" {
+    var raw = haswell();
+    raw.leaf7.eax = 1;
+    raw.leaf7_1.edx = 1 << 19;
+    raw.leaf24.ebx = 2;
+    raw.xcr0 = 0x7;
+    const avx10 = decode(raw);
+    try testing.expect(!avx10.has(.avx512f));
+    try testing.expect(!avx10.has(.avx10_1));
+    try testing.expect(!avx10.has(.avx10_2));
+    try testing.expect(avx10.has(.avx2));
+
+    var sha = haswell();
+    sha.leaf7.eax = 1;
+    sha.leaf7_1.eax = 1;
+    sha.xcr0 = 0;
+    const no_avx = decode(sha);
+    try testing.expect(!no_avx.has(.avx));
+    try testing.expect(!no_avx.has(.avx2));
+    try testing.expect(!no_avx.has(.sha512));
 }
 
 test "AMD vendor and family/model decoding" {
