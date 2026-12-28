@@ -2034,7 +2034,7 @@
       "signature": "pub fn targetFeature(feature: Feature) ?std.Target.aarch64.Feature",
       "docs": "Maps a runtime feature to the LLVM target feature used to compile a level.\nFeatures with no LLVM spelling return null and cannot appear in a level.\n",
       "file": "src/aarch64.zig",
-      "line": 593
+      "line": 618
     },
     {
       "name": "baseline",
@@ -2045,7 +2045,7 @@
       "signature": "pub const baseline: Level = .{\n    .id = \"baseline\",\n    .model = &std.Target.aarch64.cpu.generic,\n    .add = &.{},\n    .need = &.{.neon},\n    .min_sve_bytes = 0,\n}",
       "docs": "",
       "file": "src/aarch64.zig",
-      "line": 667
+      "line": 692
     },
     {
       "name": "crypto",
@@ -2056,7 +2056,7 @@
       "signature": "pub const crypto: Level = .{\n    .id = \"crypto\",\n    .model = &std.Target.aarch64.cpu.generic,\n    .add = &.{ .aes, .pmull, .sha1, .sha2 },\n    .need = &.{ .aes, .pmull, .sha1, .sha2 },\n    .min_sve_bytes = 0,\n}",
       "docs": "",
       "file": "src/aarch64.zig",
-      "line": 674
+      "line": 699
     },
     {
       "name": "sve",
@@ -2067,7 +2067,7 @@
       "signature": "pub const sve: Level = .{\n    .id = \"sve\",\n    .model = &std.Target.aarch64.cpu.generic,\n    .add = &.{.sve},\n    .need = &.{.sve},\n    .min_sve_bytes = 16,\n}",
       "docs": "",
       "file": "src/aarch64.zig",
-      "line": 681
+      "line": 706
     },
     {
       "name": "sve2",
@@ -2078,7 +2078,7 @@
       "signature": "pub const sve2: Level = .{\n    .id = \"sve2\",\n    .model = &std.Target.aarch64.cpu.generic,\n    .add = &.{.sve2},\n    .need = &.{ .sve, .sve2 },\n    .min_sve_bytes = 16,\n}",
       "docs": "",
       "file": "src/aarch64.zig",
-      "line": 688
+      "line": 713
     },
     {
       "name": "levels",
@@ -2089,7 +2089,7 @@
       "signature": "pub const levels = [_]Level{ sve2, sve, crypto, baseline }",
       "docs": "The standard aarch64 levels, best first.\n",
       "file": "src/aarch64.zig",
-      "line": 697
+      "line": 722
     },
     {
       "name": "Aarch64Info",
