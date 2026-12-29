@@ -22,6 +22,8 @@ The [API reference](api/) documents every symbol.
 zig fetch --save https://baskingspot.dev/arch/v0.1.0.tar.gz
 ```
 
+`arch` builds with Zig 0.17.
+
 ## Write the kernel
 
 A manifest entry is a pointer to a C-ABI function or a Zig function type. In the C-ABI form, keep the work in a normal Zig function and let a `callconv(.c)` shim call it. The kernel file is compiled once per level, so `builtin.cpu` reflects the level's model and features.
