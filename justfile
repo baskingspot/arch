@@ -19,7 +19,7 @@ test-aarch64:
     cd test/app && qemu-aarch64 -cpu max,sve-max-vq=1 ./zig-out/bin/arch-consumer > /tmp/arch-sve16.out 2>&1 && grep -q '^selected=sve2 tag=4 ' /tmp/arch-sve16.out
     cd test/app && qemu-aarch64 -cpu max,sve-max-vq=2 ./zig-out/bin/arch-consumer > /tmp/arch-sve32.out 2>&1 && grep -q '^selected=sve2-wide tag=4 ' /tmp/arch-sve32.out
 
-[doc("Direct compilation for named CPUs, forced runtime dispatch, and filtered levels")]
+[doc("Direct compilation for named and best-level targets, forced runtime dispatch, and filtered levels")]
 [group("test")]
 test-dispatch:
     cd test/app && zig build -Dcpu=native -Doptimize=ReleaseFast
@@ -30,6 +30,17 @@ test-dispatch:
     cd test/app && qemu-x86_64 -cpu Haswell ./zig-out/bin/arch-consumer > /tmp/arch-runtime-x86.out 2>&1 && grep -q '^selected=v3 tag=3 .*dispatched=true$' /tmp/arch-runtime-x86.out
     cd test/app && zig build -Dtarget=x86_64-linux-musl -Dcpu=x86_64_v3 -Doptimize=ReleaseFast
     cd test/app && qemu-x86_64 -cpu Haswell ./zig-out/bin/arch-consumer > /tmp/arch-v3-target.out 2>&1 && grep -q '^selected=v3 tag=3 sum=5050 expected=5050 second_tag=3 second_sum=5050 before_tag=3 before_sum=5050 before_null=true after_tag=3 after_sum=5050 dispatched=true$' /tmp/arch-v3-target.out
+    cd test/app && zig build -Dtarget=x86_64-linux-musl -Dcpu=x86_64_v3+aes -Dlib_sha_levels=true -Doptimize=ReleaseFast
+    cd test/app && qemu-x86_64 -cpu Haswell ./zig-out/bin/arch-consumer > /tmp/arch-v3-no-sha.out 2>&1 && grep -q '^selected=baseline tag=1 sum=5050 expected=5050 second_tag=1 second_sum=5050 before_tag=1 before_sum=5050 before_null=true after_tag=1 after_sum=5050 dispatched=true$' /tmp/arch-v3-no-sha.out
+    cd test/app && zig build -Dtarget=aarch64-linux-musl -Dcpu=generic+aes+sha2+lse -Dlib_sha_levels=true -Doptimize=ReleaseFast
+    cd test/app && qemu-aarch64 -cpu max ./zig-out/bin/arch-consumer > /tmp/arch-best-arm.out 2>&1 && grep -q '^selected=none tag=2 sum=5050 expected=5050 second_tag=2 second_sum=5050 before_tag=2 before_sum=5050 before_null=true after_tag=2 after_sum=5050 dispatched=false$' /tmp/arch-best-arm.out
+    cd test/app && grep -q '^word_before_tier=2 word_before_total=5050 word_before_null=true word_after_tier=2 word_after_total=5050 word_tier=2 word_dispatched=false$' /tmp/arch-best-arm.out
+    cd test/app && zig build -Dtarget=aarch64-linux-musl -Dcpu=generic+aes+sha2+lse -Dlib_sha_levels=true -Dlib_force_runtime=true -Doptimize=ReleaseFast
+    cd test/app && qemu-aarch64 -cpu max ./zig-out/bin/arch-consumer > /tmp/arch-best-runtime-arm.out 2>&1 && grep -q '^selected=sha2 tag=1 sum=5050 expected=5050 second_tag=1 second_sum=5050 before_tag=1 before_sum=5050 before_null=true after_tag=1 after_sum=5050 dispatched=true$' /tmp/arch-best-runtime-arm.out
+    cd test/app && grep -q '^word_before_tier=1 word_before_total=5050 word_before_null=true word_after_tier=1 word_after_total=5050 word_tier=1 word_dispatched=true$' /tmp/arch-best-runtime-arm.out
+    cd test/app && zig build -Dtarget=aarch64-linux-musl -Dcpu=generic+sve2 -Doptimize=ReleaseFast
+    cd test/app && qemu-aarch64 -cpu max,sve-max-vq=1 ./zig-out/bin/arch-consumer > /tmp/arch-target-sve16.out 2>&1 && grep -q '^selected=sve2 tag=4 sum=5050 expected=5050 second_tag=4 second_sum=5050 before_tag=1 before_sum=5050 before_null=true after_tag=4 after_sum=5050 dispatched=true$' /tmp/arch-target-sve16.out
+    cd test/app && qemu-aarch64 -cpu max,sve-max-vq=2 ./zig-out/bin/arch-consumer > /tmp/arch-target-sve32.out 2>&1 && grep -q '^selected=sve2-wide tag=4 sum=5050 expected=5050 second_tag=4 second_sum=5050 before_tag=1 before_sum=5050 before_null=true after_tag=4 after_sum=5050 dispatched=true$' /tmp/arch-target-sve32.out
     cd test/app && zig build -Dtarget=aarch64-linux-musl -Dcpu=cortex_a72 -Doptimize=ReleaseFast
     cd test/app && qemu-aarch64 -cpu cortex-a72 ./zig-out/bin/arch-consumer > /tmp/arch-direct-arm.out 2>&1 && grep -q '^selected=none tag=2 .*dispatched=false$' /tmp/arch-direct-arm.out
     cd test/app && zig build -Dtarget=aarch64-linux-musl -Dcpu=cortex_a72 -Dlib_force_runtime=true -Doptimize=ReleaseFast

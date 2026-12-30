@@ -27,6 +27,31 @@ const x86_levels = [_]arch.x86_64.Level{
     arch.x86_64.baseline,
 };
 
+// SHA-NI is not part of x86-64-v3 or implied by AES. Keeping it in `need`
+// exercises a target that satisfies the level's model but misses its gate.
+const x86_sha_features = [_]x86.Feature{.sha};
+const x86_sha_need = arch.x86_64.v3.need ++ x86_sha_features;
+const x86_sha_levels = [_]arch.x86_64.Level{
+    .{
+        .id = "v3-sha",
+        .model = &x86.cpu.x86_64_v3,
+        .add = &x86_sha_features,
+        .need = x86_sha_need,
+    },
+    arch.x86_64.baseline,
+};
+
+const aarch64_sha_levels = [_]arch.aarch64.Level{
+    .{
+        .id = "sha2",
+        .model = &std.Target.aarch64.cpu.generic,
+        .add = &.{.sha2},
+        .need = &.{ .neon, .sha2 },
+        .min_sve_bytes = 0,
+    },
+    arch.aarch64.baseline,
+};
+
 fn add(
     b: *std.Build,
     dep: *std.Build.Dependency,
@@ -105,6 +130,7 @@ pub fn build(b: *std.Build) void {
     const dep = b.dependency("arch", .{ .target = target, .optimize = optimize });
     const force_runtime = b.option(bool, "force_runtime", "test: force runtime dispatch") orelse
         false;
+    const sha_levels = b.option(bool, "sha_levels", "test: use the SHA-256 levels") orelse false;
 
     if (target.result.cpu.arch == .aarch64) {
         const wide: arch.aarch64.Level = .{
@@ -121,8 +147,16 @@ pub fn build(b: *std.Build) void {
             arch.aarch64.crypto,
             arch.aarch64.baseline,
         };
-        add(b, dep, target, optimize, &arm_levels, force_runtime);
+        if (sha_levels) {
+            add(b, dep, target, optimize, &aarch64_sha_levels, force_runtime);
+        } else {
+            add(b, dep, target, optimize, &arm_levels, force_runtime);
+        }
     } else {
-        add(b, dep, target, optimize, &x86_levels, force_runtime);
+        if (sha_levels) {
+            add(b, dep, target, optimize, &x86_sha_levels, force_runtime);
+        } else {
+            add(b, dep, target, optimize, &x86_levels, force_runtime);
+        }
     }
 }

@@ -9,8 +9,8 @@ pub const aarch64_levels = aarch64_mod.levels;
 /// How `addResolved` chooses between the runtime table and compiling the
 /// source for the target CPU.
 pub const Dispatch = enum {
-    /// Dispatch for generic/baseline targets; compile directly for native or
-    /// named CPU targets.
+    /// Use the target-class rule, but compile directly when the target
+    /// guarantees the first level.
     auto,
     /// Always build the runtime table.
     runtime,
@@ -18,9 +18,9 @@ pub const Dispatch = enum {
     native,
 };
 
-/// The `.auto` rule for a resolved target: runtime dispatch on a generic or
-/// baseline x86-64/aarch64 target, direct compilation for a native or named
-/// CPU model.
+/// The target-class rule for `.auto`: runtime on generic or baseline
+/// x86-64/aarch64, direct on native or named CPUs. `addResolved` also compiles
+/// directly when the target guarantees the first level.
 pub fn dispatchByDefault(target: std.Build.ResolvedTarget) bool {
     if (target.query.isNativeCpu()) return false;
     const cpu = target.result.cpu;
@@ -230,18 +230,31 @@ fn targetFeatureSet(
     return set;
 }
 
-/// Levels best first; drop levels whose requirements the target CPU already
-/// satisfies, keeping the highest such level as the fallback.
+/// Whether the target proves that a level is safe without runtime detection.
+fn targetGuarantees(
+    comptime LevelT: type,
+    lvl: LevelT,
+    target: std.Build.ResolvedTarget,
+) bool {
+    if (comptime @hasField(LevelT, "min_sve_bytes")) {
+        // A target feature set does not carry the host's SVE vector length.
+        if (lvl.min_sve_bytes != 0) return false;
+    }
+    const FeatureT = FeatureType(LevelT);
+    const have = targetFeatureSet(FeatureT, target);
+    const need = featureSetFor(FeatureT, lvl.need);
+    return have.isSuperSetOf(need);
+}
+
+/// Levels best first; drop levels below the highest fallback with no
+/// runtime-only gate whose `need` features the target CPU satisfies.
 fn dispatchLevels(
     comptime LevelT: type,
     levels: []const LevelT,
     target: std.Build.ResolvedTarget,
 ) []const LevelT {
-    const FeatureT = FeatureType(LevelT);
-    const have = targetFeatureSet(FeatureT, target);
     for (levels, 0..) |lvl, i| {
-        const need = featureSetFor(FeatureT, lvl.need);
-        if (have.isSuperSetOf(need)) return levels[0 .. i + 1];
+        if (targetGuarantees(LevelT, lvl, target)) return levels[0 .. i + 1];
     }
     return levels;
 }
@@ -729,8 +742,10 @@ pub fn addResolved(
         options.dispatch
     else
         .auto;
+    const best_is_guaranteed = policy == .auto and levels.len != 0 and
+        target_arch == level_arch and targetGuarantees(LevelT, levels[0], options.target);
     const wants_dispatch = switch (policy) {
-        .auto => dispatchByDefault(options.target),
+        .auto => dispatchByDefault(options.target) and !best_is_guaranteed,
         .runtime => true,
         .native => false,
     };

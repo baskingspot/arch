@@ -187,13 +187,13 @@ Two builds of a package in one link need distinct prefixes. The derived prefix i
 
 `addResolved` takes `.dispatch`:
 
-- `.auto` compiles directly for a native or named CPU target and builds the runtime table for a baseline or generic target.
+- `.auto` compiles directly for a native or named CPU target. It also compiles directly when the target satisfies the first level's `need` set and has no nonzero `min_sve_bytes` gate. Other targets build the runtime table.
 - `.runtime` always builds the level objects and the runtime table.
 - `.native` always compiles the source directly for the target CPU.
 
-A consumer chooses a named CPU with the target option, such as `-Dcpu=haswell` or `-Dcpu=neoverse_v2`, or chooses the host with `-Dcpu=native`. The library needs no consumer-specific switch. In direct mode there are no variant objects and no init entry: `dispatched` is false, `selected_level` is null, and `init()` does nothing. A library that wants its own build option can call `arch.dispatchByDefault(target)` for the `.auto` rule.
+A consumer chooses a named CPU with the target option, such as `-Dcpu=haswell` or `-Dcpu=neoverse_v2`, or chooses the host with `-Dcpu=native`. The library needs no consumer-specific switch. In direct mode there are no variant objects and no init entry: `dispatched` is false, `selected_level` is null, and `init()` does nothing. A library that wants its own build option can call `arch.dispatchByDefault(target)` for the target-class choice. `addResolved` applies the first-level check separately.
 
-On the runtime path, arch drops levels whose requirements the target CPU already satisfies and keeps the target's own level as the fallback. For example, a `-Dcpu=x86_64_v3` build does not compile the baseline or v2 objects. A level object still compiles the whole source for its model; function sections drop kernels a program never calls.
+On the runtime path, arch drops levels below the highest fallback whose `need` set the target satisfies. A level with a nonzero `min_sve_bytes` cannot end the search, because the target carries no SVE vector length. For example, a `-Dcpu=x86_64_v3` build does not compile the baseline or v2 objects. A level object still compiles the whole source for its model. Function sections drop kernels a program never calls.
 
 # Limits
 

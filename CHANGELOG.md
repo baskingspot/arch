@@ -7,6 +7,10 @@ All notable changes to arch are recorded here. The format follows
 
 ### Fixed
 
+- `.dispatch = .auto` compiles directly when the target satisfies the first
+  level's `need` set and the level has no nonzero `min_sve_bytes` gate.
+  Runtime dispatch keeps a fallback below every SVE length-gated level.
+  Explicit `.runtime` keeps its table when only the guaranteed level remains.
 - x86 detection gates AVX10 and the SHA-512, SM3, and SM4 feature bits on the
   OS vector state, so feature dependencies cannot restore AVX or AVX-512
   features that XCR0 removed. macOS detection reads the DIT, SB, and SME

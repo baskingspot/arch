@@ -41,11 +41,13 @@ The package has four parts:
   `auto_init = false` to skip the constructor and expose `init()` for callers
   that need the conventional startup order, and `.dispatch = .auto |
   .runtime | .native` (default `.auto`). `.auto` compiles directly for a
-  native or named CPU, and builds the runtime table for a generic or
-  baseline target; `.runtime` forces the table; `.native` forces direct
-  compilation. `dispatchByDefault(target)` exposes the `.auto` rule. On the
-  runtime path, levels already satisfied by the target CPU are skipped and
-  the target's own level is the fallback. The generated module exports
+  native or named CPU. It also compiles directly when the target satisfies
+  the first level's `need` set and the level has no nonzero `min_sve_bytes`
+  gate. Other targets build the runtime table. `.runtime` forces the table,
+  and `.native` forces direct compilation. `dispatchByDefault(target)`
+  exposes the target-class rule. On the runtime path, levels below the
+  highest target-guaranteed fallback are skipped. A nonzero `min_sve_bytes`
+  gate cannot end the fallback search. The generated module exports
   `dispatched` (true for a runtime table, false for direct).
 
 `src/internal.zig` and `src/wrapper.zig` are the per-variant object wrapper.
@@ -90,9 +92,11 @@ generated `fast` module with a custom x86-64 v4-ext level and custom aarch64
 sve2-wide level, plus a second generated copy (`fast2`, derived prefix), a
 manual-init copy (`fast3`, `auto_init = false`) that checks the fallback
 before `init()`, and a word-ABI module (`word`) with a slice-taking,
-struct-returning kernel whose fallback and selected tier the app checks. `just test-dispatch` builds named-CPU direct modules, forced
-runtime modules, and a filtered higher-target module. `test/static` links the
-generated module from a static library into an executable with
+struct-returning kernel whose fallback and selected tier the app checks.
+`just test-dispatch` builds named-CPU and best-level direct modules, forced
+runtime modules, filtered higher-target modules, and SVE length-gated
+fallbacks. `test/static` links the generated module from a static library
+into an executable with
 `--gc-sections`; an earlier init-array probe checks the fallback before the
 constructor and the main checks that the host's best level was installed.
 `test/codegen` builds variant objects and installs them with a manifest;
