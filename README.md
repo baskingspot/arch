@@ -24,7 +24,7 @@ Not implemented:
 ## Install
 
 ```sh
-zig fetch --save https://baskingspot.dev/arch/v0.1.0.tar.gz
+zig fetch --save https://baskingspot.dev/arch/v0.2.0.tar.gz
 ```
 
 In `build.zig`, import the build helper and point it at the kernel and manifest:

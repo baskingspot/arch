@@ -5,6 +5,8 @@ All notable changes to arch are recorded here. The format follows
 
 ## [Unreleased]
 
+## [0.2.0] - 2026-12-30
+
 ### Fixed
 
 - `.dispatch = .auto` compiles directly when the target satisfies the first

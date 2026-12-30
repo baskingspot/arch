@@ -19,7 +19,7 @@ The [API reference](api/) documents every symbol.
 ## Install
 
 ```sh
-zig fetch --save https://baskingspot.dev/arch/v0.1.0.tar.gz
+zig fetch --save https://baskingspot.dev/arch/v0.2.0.tar.gz
 ```
 
 `arch` builds with Zig 0.17.
