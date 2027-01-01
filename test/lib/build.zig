@@ -1,4 +1,5 @@
 const std = @import("std");
+const Build = std.Build;
 const x86 = std.Target.x86;
 
 const arch = @import("arch");
@@ -53,10 +54,10 @@ const aarch64_sha_levels = [_]arch.aarch64.Level{
 };
 
 fn add(
-    b: *std.Build,
-    dep: *std.Build.Dependency,
-    target: std.Build.ResolvedTarget,
-    optimize: std.builtin.OptimizeMode,
+    b: *Build,
+    dep: *Build.Dependency,
+    target: Build.ResolvedTarget,
+    optimize: std.lang.Optimize,
     comptime levels: anytype,
     force_runtime: bool,
 ) void {
@@ -105,7 +106,7 @@ fn add(
         .target = target,
         .optimize = optimize,
     });
-    const word_imports = [_]std.Build.Module.Import{
+    const word_imports = [_]Build.Module.Import{
         .{ .name = "types", .module = types_mod },
         .{ .name = "arch", .module = dep.module("arch") },
     };
@@ -124,7 +125,7 @@ fn add(
     });
 }
 
-pub fn build(b: *std.Build) void {
+pub fn build(b: *Build) void {
     const target = b.standardTargetOptions(.{});
     const optimize = b.standardOptimizeOption(.{});
     const dep = b.dependency("arch", .{ .target = target, .optimize = optimize });

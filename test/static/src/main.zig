@@ -29,7 +29,7 @@ pub fn main() !void {
         "pre_tag={d} pre_selected={} pre_sum={d} post_tag={d} selected={} sum={d}\n",
         .{ pre_tag, pre_selected, pre_sum, tag, selected, sum },
     );
-    if (comptime builtin.target.ofmt == .elf) {
+    if (builtin.target.ofmt == .elf) {
         if (pre_tag != 1 or pre_selected or pre_sum != expected) return error.WrongFallback;
     }
     if (!selected or sum != expected) return error.WrongInstall;

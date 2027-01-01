@@ -12,7 +12,7 @@ noinline fn direct(x: u64) callconv(.c) u64 {
 }
 
 fn measureDirect(io: Io, n: u64) i96 {
-    const start = Io.Clock.Timestamp.now(io, .awake);
+    const start: Io.Clock.Timestamp = .now(io, .awake);
     var acc: u64 = 0;
     var i: u64 = 0;
     while (i < n) : (i += 1) acc +%= direct(i);
@@ -21,7 +21,7 @@ fn measureDirect(io: Io, n: u64) i96 {
 }
 
 noinline fn measurePlain(io: Io, op: Op, n: u64) i96 {
-    const start = Io.Clock.Timestamp.now(io, .awake);
+    const start: Io.Clock.Timestamp = .now(io, .awake);
     var acc: u64 = 0;
     var i: u64 = 0;
     while (i < n) : (i += 1) acc +%= op(i);
@@ -30,7 +30,7 @@ noinline fn measurePlain(io: Io, op: Op, n: u64) i96 {
 }
 
 fn measureGenerated(io: Io, n: u64) i96 {
-    const start = Io.Clock.Timestamp.now(io, .awake);
+    const start: Io.Clock.Timestamp = .now(io, .awake);
     var acc: u64 = 0;
     var i: u64 = 0;
     while (i < n) : (i += 1) acc +%= fast.addOne(i);

@@ -87,7 +87,7 @@ pub fn detect() *const Info {
 
 pub fn detectUncached() Info {
     @disableIntrinsics();
-    if (comptime builtin.cpu.arch != .x86_64) return .empty;
+    if (builtin.cpu.arch != .x86_64) return .empty;
     return decode(readRaw());
 }
 

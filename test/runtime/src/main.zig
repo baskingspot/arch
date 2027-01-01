@@ -6,7 +6,7 @@ const arch = @import("arch");
 
 pub fn main(init: std.process.Init) !void {
     _ = init;
-    if (comptime builtin.os.tag != .macos or builtin.cpu.arch != .aarch64) {
+    if (builtin.os.tag != .macos or builtin.cpu.arch != .aarch64) {
         print("skip: not aarch64-macos\n", .{});
         return;
     }

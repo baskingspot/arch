@@ -214,7 +214,7 @@ fn fieldBits(comptime T: type) usize {
     const s = @typeInfo(T).@"struct";
     if (s.layout == .@"packed") return @bitSizeOf(T);
     var bits: usize = 0;
-    const count = comptime s.field_names.len;
+    const count = s.field_names.len;
     inline for (0..count) |i| bits += switch (@typeInfo(s.field_types[i])) {
         .int, .@"enum", .bool => @bitSizeOf(s.field_types[i]),
         else => @bitSizeOf(usize) + 1,
@@ -442,7 +442,7 @@ test "arguments and results cross as words unchanged" {
     try testing.expectEqual(bad, unpack(Three, pack(bad)));
     const good: Three = .{ .err = .ok, .count = big, .written = big };
     try testing.expectEqual(good, unpack(Three, pack(good)));
-    if (comptime @bitSizeOf(usize) == 64) {
+    if (@bitSizeOf(usize) == 64) {
         const top: Three = .{ .err = .bad, .count = big, .written = (1 << 56) - 1 };
         try testing.expectEqual(top, unpack(Three, pack(top)));
         try testing.expectEqual(2 * @bitSizeOf(usize), @bitSizeOf(Packed(Three)));

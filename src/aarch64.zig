@@ -3,6 +3,9 @@
 //! when Linux exposes them.
 
 const std = @import("std");
+const elf = std.elf;
+const linux = std.os.linux;
+const Target = std.Target;
 const testing = std.testing;
 const builtin = @import("builtin");
 
@@ -139,7 +142,7 @@ pub const Feature = enum {
 /// do not have.
 pub const Level = struct {
     id: []const u8,
-    model: *const std.Target.Cpu.Model,
+    model: *const Target.Cpu.Model,
     add: []const Feature,
     need: []const Feature,
     /// Minimum SVE vector length in bytes required, or 0 when no vector
@@ -203,8 +206,8 @@ pub fn detect() *const Info {
 /// Reads the host's aarch64 feature bits without the cache.
 pub fn detectUncached() Info {
     @disableIntrinsics();
-    if (comptime builtin.cpu.arch != .aarch64) return empty_info;
-    if (comptime builtin.os.tag == .linux) {
+    if (builtin.cpu.arch != .aarch64) return empty_info;
+    if (builtin.os.tag == .linux) {
         const hwcap = armHwcap();
         const sve_bytes = if (hwcap & hwcap_bits.sve != 0) readSveBytes() else null;
         var info = decodeLinux(hwcap, armHwcap2(), armHwcap3(), sve_bytes);
@@ -217,7 +220,7 @@ pub fn detectUncached() Info {
         }
         return info;
     }
-    if (comptime builtin.os.tag == .macos) return decodeMacos();
+    if (builtin.os.tag == .macos) return decodeMacos();
     return empty_info;
 }
 
@@ -507,7 +510,7 @@ fn decodeLinux(hwcap: usize, hwcap2: usize, hwcap3: usize, sve_bytes: ?u16) Info
 }
 
 fn readSveBytes() ?u16 {
-    if (comptime builtin.cpu.arch != .aarch64) return null;
+    if (builtin.cpu.arch != .aarch64) return null;
     const bytes: u64 = asm volatile (
         \\.arch_extension sve
         \\ cntb %[ret]
@@ -518,23 +521,23 @@ fn readSveBytes() ?u16 {
 }
 
 fn armHwcap() usize {
-    return armGetauxval(std.elf.AT.HWCAP);
+    return armGetauxval(elf.AT.HWCAP);
 }
 
 fn armHwcap2() usize {
-    return armGetauxval(std.elf.AT.HWCAP2);
+    return armGetauxval(elf.AT.HWCAP2);
 }
 
 fn armHwcap3() usize {
-    return armGetauxval(std.elf.AT.HWCAP3);
+    return armGetauxval(elf.AT.HWCAP3);
 }
 
 fn armGetauxval(kind: usize) usize {
-    if (comptime builtin.os.tag != .linux) return 0;
+    if (builtin.os.tag != .linux) return 0;
     if (builtin.link_libc) return std.c.getauxval(kind);
-    if (std.os.linux.elf_aux_maybe) |auxv| {
+    if (linux.elf_aux_maybe) |auxv| {
         var i: usize = 0;
-        while (auxv[i].a_type != std.elf.AT.NULL) : (i += 1) {
+        while (auxv[i].a_type != elf.AT.NULL) : (i += 1) {
             if (auxv[i].a_type == kind) return auxv[i].a_un.a_val;
         }
     }
@@ -544,21 +547,21 @@ fn armGetauxval(kind: usize) usize {
 }
 
 fn auxvFromProc(kind: usize) ?usize {
-    const fd = std.os.linux.open("/proc/self/auxv", .{ .CLOEXEC = true }, 0);
-    if (std.os.linux.errno(fd) != .SUCCESS) return null;
-    defer _ = std.os.linux.close(@intCast(fd));
-    const Entry = std.elf.Auxv;
+    const fd = linux.open("/proc/self/auxv", .{ .CLOEXEC = true }, 0);
+    if (linux.errno(fd) != .SUCCESS) return null;
+    defer _ = linux.close(@intCast(fd));
+    const Entry = elf.Auxv;
     var buf: [512]u8 = undefined;
     var fill: usize = 0;
     while (true) {
-        const got = std.os.linux.read(@intCast(fd), buf[fill..].ptr, buf.len - fill);
-        if (std.os.linux.errno(got) != .SUCCESS) return null;
+        const got = linux.read(@intCast(fd), buf[fill..].ptr, buf.len - fill);
+        if (linux.errno(got) != .SUCCESS) return null;
         if (got == 0) return null;
         fill += got;
         var i: usize = 0;
         while (i + @sizeOf(Entry) <= fill) : (i += @sizeOf(Entry)) {
             const entry = std.mem.bytesToValue(Entry, buf[i..][0..@sizeOf(Entry)]);
-            if (entry.a_type == std.elf.AT.NULL) return null;
+            if (entry.a_type == elf.AT.NULL) return null;
             if (entry.a_type == kind) return entry.a_un.a_val;
         }
         if (i != 0) {
@@ -570,7 +573,7 @@ fn auxvFromProc(kind: usize) ?usize {
 }
 
 fn darwinSysctlBool(name: [*:0]const u8) bool {
-    if (comptime builtin.os.tag != .macos) return false;
+    if (builtin.os.tag != .macos) return false;
     var value: c_int = 0;
     var len: usize = @sizeOf(c_int);
     return std.c.sysctlbyname(name, &value, &len, null, 0) == 0 and value != 0;
@@ -615,7 +618,7 @@ fn decodeMacos() Info {
 
 /// Maps a runtime feature to the LLVM target feature used to compile a level.
 /// Features with no LLVM spelling return null and cannot appear in a level.
-pub fn targetFeature(feature: Feature) ?std.Target.aarch64.Feature {
+pub fn targetFeature(feature: Feature) ?Target.aarch64.Feature {
     return switch (feature) {
         .neon => .neon,
         .aes, .pmull => .aes,
@@ -691,28 +694,28 @@ pub fn targetFeature(feature: Feature) ?std.Target.aarch64.Feature {
 
 pub const baseline: Level = .{
     .id = "baseline",
-    .model = &std.Target.aarch64.cpu.generic,
+    .model = &Target.aarch64.cpu.generic,
     .add = &.{},
     .need = &.{.neon},
     .min_sve_bytes = 0,
 };
 pub const crypto: Level = .{
     .id = "crypto",
-    .model = &std.Target.aarch64.cpu.generic,
+    .model = &Target.aarch64.cpu.generic,
     .add = &.{ .aes, .pmull, .sha1, .sha2 },
     .need = &.{ .aes, .pmull, .sha1, .sha2 },
     .min_sve_bytes = 0,
 };
 pub const sve: Level = .{
     .id = "sve",
-    .model = &std.Target.aarch64.cpu.generic,
+    .model = &Target.aarch64.cpu.generic,
     .add = &.{.sve},
     .need = &.{.sve},
     .min_sve_bytes = 16,
 };
 pub const sve2: Level = .{
     .id = "sve2",
-    .model = &std.Target.aarch64.cpu.generic,
+    .model = &Target.aarch64.cpu.generic,
     .add = &.{.sve2},
     .need = &.{ .sve, .sve2 },
     .min_sve_bytes = 16,
@@ -758,7 +761,7 @@ test "decodeLinux maps HWCAP3" {
 test "SVE vector length gates selection" {
     const wide = [_]Level{.{
         .id = "sve-wide",
-        .model = &std.Target.aarch64.cpu.generic,
+        .model = &Target.aarch64.cpu.generic,
         .add = &.{.sve},
         .need = &.{.sve},
         .min_sve_bytes = 32,
@@ -776,7 +779,7 @@ test "SVE vector length gates selection" {
 }
 
 test "actual host detection agrees with its feature bits" {
-    if (comptime builtin.cpu.arch != .aarch64 or builtin.os.tag != .linux) return error.SkipZigTest;
+    if (builtin.cpu.arch != .aarch64 or builtin.os.tag != .linux) return error.SkipZigTest;
     const info = detect();
     try testing.expect(info.has(.neon));
     if (info.has(.sve)) {

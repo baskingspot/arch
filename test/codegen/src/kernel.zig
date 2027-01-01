@@ -1,7 +1,7 @@
 const builtin = @import("builtin");
 
 pub fn probe(input: [*]const u8, out: [*]u8, len: usize) callconv(.c) void {
-    if (comptime builtin.cpu.arch == .x86_64) {
+    if (builtin.cpu.arch == .x86_64) {
         const Width = if (comptime builtin.cpu.has(.x86, .avx512bw))
             64
         else if (comptime builtin.cpu.has(.x86, .avx2))
@@ -16,7 +16,7 @@ pub fn probe(input: [*]const u8, out: [*]u8, len: usize) callconv(.c) void {
             sum +%= @reduce(.Add, w);
         }
         out[0] = @truncate(sum);
-    } else if (comptime builtin.cpu.arch == .aarch64) {
+    } else if (builtin.cpu.arch == .aarch64) {
         if (comptime builtin.cpu.has(.aarch64, .aes)) {
             asm volatile ("aese v0.16b, v1.16b\n\taesmc v0.16b, v0.16b" ::: .{ .memory = true });
         }
