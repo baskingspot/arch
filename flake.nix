@@ -45,7 +45,9 @@
                 qemu
                 llvmPackages.bintools-unwrapped
               ]
-              ++ (if pkgs.stdenv.hostPlatform.system == "x86_64-linux" then [ pkgs.wine64 ] else [ ]);
+              ++ pkgs.lib.optionals (pkgs.stdenv.hostPlatform.system == "x86_64-linux") [
+                pkgs.wine64
+              ];
           };
         };
     };
